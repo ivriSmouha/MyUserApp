@@ -361,3 +361,6 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+# FOD detection tools: local Python environment (tools/export_onnx.py, tools/ndex_reference.py)
+tools/.venv/
+__pycache__/
