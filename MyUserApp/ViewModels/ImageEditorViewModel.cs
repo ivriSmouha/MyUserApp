@@ -12,6 +12,7 @@ using System.Windows;
 using FellowOakDicom;
 using MyUserApp.Models;
 using FellowOakDicom.Imaging;
+using MyUserApp.Fod;
 
 using System.Windows.Input; // Added for Cursor support
 
@@ -188,7 +189,16 @@ namespace MyUserApp.ViewModels
                 if (_isAiLoading == value) return;
                 _isAiLoading = value;
                 OnPropertyChanged();
+                ((RelayCommand)RunAiAnalysisCommand).RaiseCanExecuteChanged();
             }
+        }
+
+        /// <summary>Result line of the last FOD detection (count, time, warnings), shown next to the Detect button.</summary>
+        private string _aiStatusText = "";
+        public string AiStatusText
+        {
+            get => _aiStatusText;
+            private set { if (_aiStatusText == value) return; _aiStatusText = value; OnPropertyChanged(); }
         }
         #region Report Detail Properties
         public string ReportAircraftType { get => _report.AircraftType; set { if (_report.AircraftType == value) return; _report.AircraftType = value; UpdateProjectNameAndSetDirty(); OnPropertyChanged(); } }
@@ -293,6 +303,7 @@ namespace MyUserApp.ViewModels
                 return;
 
             string outputDirectory = folderDialog.FolderName;
+            var circlesSnapshot = SnapshotAnnotations(selectedImagesToExport.Select(i => i.FilePath));
 
             try
             {
@@ -307,6 +318,14 @@ namespace MyUserApp.ViewModels
 
                         SKBitmap originalBitmap = null;
                         string ext = Path.GetExtension(imagePath).ToLower();
+
+                        // DICOM pictures: also a .dcm with the circles embedded (0033,1070)
+                        if (ext == ".dcm" || ext == ".dicom")
+                        {
+                            SaveDicomWithCircles(imagePath,
+                                Path.Combine(outputDirectory, Path.GetFileNameWithoutExtension(imagePath) + ".dcm"),
+                                circlesSnapshot[imagePath]);
+                        }
 
                         // טעינת תמונה (תמיכה רגילה או DICOM)
                         if (ext == ".dcm" || ext == ".dicom")
@@ -440,6 +459,7 @@ namespace MyUserApp.ViewModels
                     CenterX = a.CenterX,
                     CenterY = a.CenterY,
                     Radius = a.Radius,
+                    Score = a.Score,
                     IsSelected = a.IsSelected
                 }).ToList()
             );
@@ -456,7 +476,7 @@ namespace MyUserApp.ViewModels
             RedoCommand = new RelayCommand(Redo, CanRedo);
             DeleteAnnotationCommand = new RelayCommand(DeleteSelectedAnnotation, _ => SelectedAnnotation != null);
             ResetViewCommand = new RelayCommand(ResetView);
-            RunAiAnalysisCommand = new RelayCommand(async _ => await RunAiAnalysis());
+            RunAiAnalysisCommand = new RelayCommand(async _ => await RunAiAnalysis(), _ => !IsAiLoading && SelectedImage != null);
             RotateLeftCommand = new RelayCommand(_ => Rotate(-90));
             RotateRightCommand = new RelayCommand(_ => Rotate(90));
             AddImagesCommand = new RelayCommand(AddImages);
@@ -617,6 +637,9 @@ namespace MyUserApp.ViewModels
             }
 
             // ייצוא התמונות עם הציורים (Annotations) וההתאמות (Adjustments)
+            // DICOM pictures are also saved as .dcm with every circle in the annotation layer (0033,1070)
+            var circlesSnapshot = SnapshotAnnotations(_report.ImagePaths);
+            var dicomProblems = new List<string>();
             await Task.Run(() =>
             {
                 foreach (var imagePath in _report.ImagePaths)
@@ -627,6 +650,20 @@ namespace MyUserApp.ViewModels
 
                     SKBitmap originalBitmap = null;
                     string ext = Path.GetExtension(imagePath).ToLower();
+
+                    if (ext == ".dcm" || ext == ".dicom")
+                    {
+                        try
+                        {
+                            string dcmOut = Path.Combine(outputDirectory, Path.GetFileNameWithoutExtension(imagePath) + ".dcm");
+                            string warn = SaveDicomWithCircles(imagePath, dcmOut, circlesSnapshot[imagePath]);
+                            if (warn != null) lock (dicomProblems) dicomProblems.Add($"{Path.GetFileName(imagePath)}: {warn}");
+                        }
+                        catch (Exception ex)
+                        {
+                            lock (dicomProblems) dicomProblems.Add($"{Path.GetFileName(imagePath)}: {ex.Message}");
+                        }
+                    }
 
                     try
                     {
@@ -703,6 +740,11 @@ namespace MyUserApp.ViewModels
                 }
             });
 
+            if (dicomProblems.Any())
+            {
+                MessageBox.Show("DICOM files with circles could not be saved for:\n" + string.Join("\n", dicomProblems),
+                                "DICOM Export", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
             MessageBox.Show($"? תרצה לשמור את כל {_report.ImagePaths.Count} תמונות בפרויקט ");
            // MessageBox.Show($"Report saved and all {_report.ImagePaths.Count} images exported to:\n{outputDirectory}", "Export Complete");
             IsDirty = false;
@@ -836,9 +878,12 @@ namespace MyUserApp.ViewModels
                 return;
             }
 
+            bool isDicom = FodPicture.IsDicomPath(item.FilePath);
             var saveFileDialog = new SaveFileDialog
             {
-                Filter = "JPEG Image (*.jpg;*.jpeg)|*.jpg;*.jpeg",
+                Filter = isDicom
+                    ? "JPEG Image (*.jpg;*.jpeg)|*.jpg;*.jpeg|DICOM with circles (*.dcm)|*.dcm"
+                    : "JPEG Image (*.jpg;*.jpeg)|*.jpg;*.jpeg",
                 DefaultExt = ".jpg",
                 FileName = Path.GetFileNameWithoutExtension(item.FilePath) + ".jpg"
             };
@@ -848,6 +893,23 @@ namespace MyUserApp.ViewModels
 
             string destinationPath = saveFileDialog.FileName;
             string imagePath = item.FilePath;
+
+            // DICOM: the original picture with every circle in its annotation layer (0033,1070)
+            if (isDicom && string.Equals(Path.GetExtension(destinationPath), ".dcm", StringComparison.OrdinalIgnoreCase))
+            {
+                var circles = SnapshotAnnotations(new[] { imagePath })[imagePath];
+                try
+                {
+                    string warn = await Task.Run(() => SaveDicomWithCircles(imagePath, destinationPath, circles));
+                    MessageBox.Show($"קובץ ה-DICOM נשמר עם {circles.Count} סימונים.\nDICOM saved with {circles.Count} circle(s)." + (warn != null ? "\n\n" + warn : ""),
+                                    "הצלחה", MessageBoxButton.OK, MessageBoxImage.Information);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show($"שגיאה בשמירת ה-DICOM: {ex.Message}", "שגיאה", MessageBoxButton.OK, MessageBoxImage.Error);
+                }
+                return;
+            }
 
             try
             {
@@ -958,6 +1020,7 @@ namespace MyUserApp.ViewModels
                             CenterX = a.CenterX,
                             CenterY = a.CenterY,
                             Radius = a.Radius,
+                            Score = a.Score,
                             IsSelected = a.IsSelected
                         })
                     );
@@ -1070,6 +1133,13 @@ namespace MyUserApp.ViewModels
                     float circleY = (float)((annotation.CenterY - 0.5) * _currentBitmap.Height);
                     float circleR = (float)(annotation.Radius * _currentBitmap.Width);
                     canvas.DrawOval(circleX, circleY, circleR, circleR, paint);
+
+                    // detector score next to AI circles (as NDEX's overlay shows it)
+                    if (!isPreview && annotation.Author == AuthorType.AI && annotation.Score.HasValue)
+                    {
+                        using var textPaint = new SKPaint { IsAntialias = true, Color = paint.Color, TextSize = 14 / _zoomScale };
+                        canvas.DrawText(annotation.Score.Value.ToString("0.00"), circleX + circleR + 4 / _zoomScale, circleY, textPaint);
+                    }
                 }
             }
             canvas.Restore();
@@ -1541,38 +1611,81 @@ namespace MyUserApp.ViewModels
         }
 
         /// <summary>
-        /// Runs a simulated AI analysis to generate annotations.
+        /// Runs the FOD detector (NDEX models, in process) on the image on screen and draws its alarms as AI circles.
+        /// The result goes to the image that was analysed, even if another image is selected by the time it ends;
+        /// a new run replaces that image's previous AI circles (one undo step). One run at a time.
         /// </summary>
         private async Task RunAiAnalysis()
         {
-            if (SelectedImage == null)
+            if (IsAiLoading) return;                       // re-entry guard (double click)
+            var item = SelectedImage;
+            if (item == null)
             {
-                MessageBox.Show("Please select an image before running AI analysis.", "No Image Selected");
+                MessageBox.Show("Please select an image before running FOD detection.", "No Image Selected");
+                return;
+            }
+            string path = item.FilePath;
+            if (!FodPicture.IsDicomPath(path))
+            {
+                MessageBox.Show("זיהוי FOD פועל רק על תמונות DICOM (.dcm) המקוריות.\nFOD detection works on the original DICOM (.dcm) X-ray pictures only.",
+                                "FOD Detection", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
 
+            // the annotation collection of the analysed image, captured before the await
+            if (!_sessionAnnotations.TryGetValue(path, out var target))
+            {
+                target = new ObservableCollection<AnnotationModel>();
+                _sessionAnnotations[path] = target;
+            }
+
             IsAiLoading = true; // מפעיל את ה-ProgressBar ומציג את מסך הטעינה
+            AiStatusText = $"Detecting FOD in {Path.GetFileName(path)}...";
             try
             {
-                SetDirty();
-                var mockService = new MockAnnotationService();
-                var aiResults = await mockService.GetAnnotationsAsync(SelectedImage.FilePath);
+                var service = FodDetectionService.Instance;
+                var result = await service.DetectAsync(path);
+                var detector = service.GetDetector();
+                var aiAnnotations = FodDetectionService.ToAnnotations(result, detector.Settings.DisplayRadiusFactor);
 
-                if (aiResults.Any())
+                // the image may have been removed from the report while the detector ran
+                if (!_report.ImagePaths.Contains(path) && !ImageThumbnails.Any(t => t.FilePath == path))
                 {
-                    foreach (var annotation in aiResults)
+                    AiStatusText = "";
+                    return;
+                }
+
+                var command = new ReplaceAiAnnotationsCommand(target, aiAnnotations);
+                if (command.ChangesSomething)
+                {
+                    if (SelectedAnnotation != null && SelectedAnnotation.Author == AuthorType.AI && target.Contains(SelectedAnnotation))
+                        SelectedAnnotation = null;
+                    bool onScreen = SelectedImage?.FilePath == path && ReferenceEquals(CurrentAnnotations, target);
+                    if (onScreen)
                     {
-                        ExecuteCommand(new AddAnnotationCommand(CurrentAnnotations, annotation));
+                        ExecuteCommand(command);           // undoable
+                    }
+                    else
+                    {
+                        command.Execute();                 // another image is open: its undo history is not this one's
+                        SetDirty();
                     }
                 }
-                else
-                {
-                    MessageBox.Show("AI analysis complete. No issues found.", "AI Analysis");
-                }
+
+                string where = SelectedImage?.FilePath == path ? "" : $" ({Path.GetFileName(path)})";
+                string summary = result.Detections.Count == 0
+                    ? $"FOD detection{where}: no alarms above {result.Threshold:0.###}"
+                    : $"FOD detection{where}: {result.Detections.Count} alarm(s), top score {result.Detections[0].Score:0.00}";
+                summary += $" | {result.Elapsed.TotalSeconds:0.0} s on {detector.Provider}";
+                if (result.Part != null) summary += $" | part {result.Part}";
+                var notes = result.Warnings.ToList();
+                if (detector.ProviderNote != null) notes.Add(detector.ProviderNote);
+                AiStatusText = notes.Count == 0 ? summary : summary + "\n" + string.Join("\n", notes);
             }
             catch (Exception ex)
             {
-                MessageBox.Show($"שגיאה בריצת AI: {ex.Message}", "שגיאה", MessageBoxButton.OK, MessageBoxImage.Error);
+                AiStatusText = "FOD detection failed: " + ex.Message;
+                MessageBox.Show($"שגיאה בזיהוי FOD: {ex.Message}", "שגיאה", MessageBoxButton.OK, MessageBoxImage.Error);
             }
             finally
             {
@@ -1636,6 +1749,26 @@ namespace MyUserApp.ViewModels
                 AuthorType.AI => ShowAiAnnotations,
                 _ => true
             };
+        }
+
+        /// <summary>Copy (on the UI thread) of the circles of each image, for writing files on a worker thread.</summary>
+        private Dictionary<string, List<AnnotationModel>> SnapshotAnnotations(IEnumerable<string> imagePaths)
+        {
+            var snapshot = new Dictionary<string, List<AnnotationModel>>();
+            foreach (var p in imagePaths)
+                snapshot[p] = _sessionAnnotations.TryGetValue(p, out var list) ? list.ToList() : new List<AnnotationModel>();
+            return snapshot;
+        }
+
+        /// <summary>
+        /// Writes a copy of a DICOM picture with the circles (all authors) added to its Carestream annotation layer,
+        /// tag (0033,1070), in the format of the original FOD files (y counted from the bottom). The circles already
+        /// in the original file are kept; the pixel data is not touched. Returns a warning or null.
+        /// </summary>
+        private static string SaveDicomWithCircles(string sourcePath, string destinationPath, IReadOnlyList<AnnotationModel> annotations)
+        {
+            return DicomAnnotationLayer.WriteAnnotatedCopy(sourcePath, destinationPath,
+                (width, height) => FodDetectionService.ToEllipses(annotations, width, height));
         }
 
         private SKColor GetAnnotationSKColor(AnnotationModel annotation)

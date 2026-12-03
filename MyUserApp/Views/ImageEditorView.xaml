@@ -268,7 +268,7 @@
           Panel.ZIndex="10">
                 <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
                     <ProgressBar IsIndeterminate="True" Width="200" Height="25" Margin="0,0,0,10"/>
-                    <TextBlock Text="מבצע ניתוח AI, אנא המתן..." Foreground="White" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center"/>
+                    <TextBlock Text="מזהה FOD, אנא המתן... (Detecting FOD)" Foreground="White" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center"/>
                 </StackPanel>
             </Grid>
 
@@ -306,8 +306,23 @@
             </StackPanel>
 
             <!-- סרגל תחתון -->
+            <!-- result of the last FOD detection (count, time, warnings) -->
+            <Border VerticalAlignment="Bottom" HorizontalAlignment="Left" Margin="10" Padding="6,3" Panel.ZIndex="5" CornerRadius="3"
+                    Background="#B0000000" MaxWidth="700">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding AiStatusText}" Value="">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+                <TextBlock Text="{Binding AiStatusText}" Foreground="White" TextWrapping="Wrap" FontSize="12"/>
+            </Border>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom" HorizontalAlignment="Right" Margin="10" Panel.ZIndex="5">
-                <Button Content="Run AI Analysis" Command="{Binding RunAiAnalysisCommand}" Style="{DynamicResource SecondaryButtonStyle}"/>
+                <Button Content="Detect FOD" Command="{Binding RunAiAnalysisCommand}" Style="{DynamicResource SecondaryButtonStyle}"
+                        ToolTip="Run the NDEX FOD detector on the picture on screen (DICOM only). Alarms are drawn as red AI circles with their score; a new run replaces the previous AI circles."/>
                 <Button Command="{Binding SaveOnlyCommand}" Margin="10,0,0,0" Style="{StaticResource SaveButtonStyle}" ToolTip="Save all changes and export the full report."/>
                 <Button Content="Save and Finish" Command="{Binding FinishEditingCommand}" Margin="10,0,0,0" Style="{StaticResource PrimaryActionButtonStyle}" ToolTip="Save all changes, export, and return to the project hub."/>
             </StackPanel>

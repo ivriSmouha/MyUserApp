@@ -55,6 +55,15 @@
     </Content>
   </ItemGroup>
 
+  <!-- FOD detector: the NDEX models (ONNX) and their settings, found next to the exe in Models\Fod -->
+  <ItemGroup>
+    <ProjectReference Include="..\MyUserApp.Fod\MyUserApp.Fod.csproj" />
+    <None Remove="Models\Fod\**" />
+    <Content Include="Models\Fod\*.onnx;Models\Fod\fod_deploy.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="ClosedXML" Version="0.105.0" />
     <PackageReference Include="fo-dicom" Version="5.2.6" />

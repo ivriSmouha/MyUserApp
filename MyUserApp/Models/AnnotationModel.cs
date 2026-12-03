@@ -33,6 +33,11 @@ namespace MyUserApp.Models
         /// </summary>
         public double Radius { get; set; }
 
+        /// <summary>
+        /// Detector score (0-1) of an AI circle; null for circles drawn by people.
+        /// </summary>
+        public double? Score { get; set; }
+
         // Private backing field for the IsSelected property.
         private bool _isSelected;
 
