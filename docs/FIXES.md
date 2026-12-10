@@ -17,7 +17,7 @@ Product decisions taken while fixing are listed at the end.
 | R4-H3 | DICOM pictures left out of every JPG export | fixed | 4d2a0c1 | One loader for every export (`PictureRenderer.Load`, the same fo-dicom → SKBitmap path as the editor), so DICOM pictures are exported as JPEG by Save, Export Selected and single export. Tests: `ExportTests` (on sample DICOMs). |
 | D2 | Render + draw + write JPG block copied three times | fixed | 4d2a0c1 | `PictureRenderer` (load, colour filter, compose + JPEG) and `ReportExporter` (names, per-picture export, report folder) replace the three copies. |
 | R4-L4 | Export file names collide; writer doesn't truncate | fixed | 4d2a0c1 | Unique names per export (`L7_dcm.jpg`/`L7_jpg.jpg` when two pictures share a name); every file written to a temp name and moved over the target (no tail of an older, longer file). |
-| R4-H4 / H4 | Switching pictures quickly shows the wrong picture | fixed | (this) | Load token + captured path: a stale load is dropped and its bitmap freed; the screen is blank (never the previous picture) while a picture decodes; the detector gets the selected picture's file. A picture that can't be shown is named in the status line (no box), its circles kept. Tests: `ImageLoadTests`. |
+| R4-H4 / H4 | Switching pictures quickly shows the wrong picture | fixed | a2d829b | Load token + captured path: a stale load is dropped and its bitmap freed; the screen is blank (never the previous picture) while a picture decodes; the detector gets the selected picture's file. A picture that can't be shown is named in the status line (no box), its circles kept. Tests: `ImageLoadTests`. |
 | R4-H2 | Detector warnings and the CPU-fallback note don't reach the inspector | pending | | |
 | R4-M9 | One odd picture moves the detector to the CPU for the session | pending | | |
 | R4-M4 | Long detection: no progress, no cancel, blocks every picture, result can be lost | pending | | |
@@ -95,7 +95,7 @@ Product decisions taken while fixing are listed at the end.
 | R2-L7 | Misleading export error for long names | Still present | partly | 4d2a0c1 | Folder names are capped at 60 characters and errors say "the file or folder name is too long". Option length is not limited when an option is added. |
 | L8 | "Save complete" box asks a question | Still present | fixed | 4d2a0c1 | The completion box says what was saved and exported where ("2 of 3 picture(s) exported ... Folder: ...") and lists what was not, with reasons. |
 | L3 | Rotation not saved but marks dirty | Still present | fixed | fb155af | Rotation is a view setting: no longer an unsaved change (it is still not saved, as before). |
-| L4 | Native handle churn, undisposed editors | Worse | partly | (this) | A replaced editor is disposed at once (MainViewModel) and drops any load still running; the colour filter is disposed after each paint. Rest: SessionOptions with R4-L5. |
+| L4 | Native handle churn, undisposed editors | Worse | partly | a2d829b | A replaced editor is disposed at once (MainViewModel) and drops any load still running; the colour filter is disposed after each paint. Rest: SessionOptions with R4-L5. |
 | R2-L1 | Ghost selection after Undo destroys Redo | Still present | pending | | |
 | R2-L4 | Report creator opened as Inspector | Still present | pending | | |
 | L6 | Dead and unfinished code | Worse | pending | | see section 5 |
