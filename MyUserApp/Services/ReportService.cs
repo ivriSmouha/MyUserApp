@@ -23,6 +23,7 @@ namespace MyUserApp.Services
             _allReports = result.Value ?? new List<InspectionReportModel>();
             var repairs = Normalize(_allReports);
             foreach (var r in _allReports) MapImagePaths(r, AppPaths.FromStored);     // R3-H1: absolute in memory
+            foreach (var r in _allReports) TurnCirclesUpright(r);                       // R2-M7: once per earlier report
             var problems = new List<string>();
             if (result.Problem != null) problems.Add(result.Problem);
             if (repairs.Count > 0) problems.Add("Some reports were repaired when loading:\n- " + string.Join("\n- ", repairs.Take(15)) +
@@ -120,6 +121,35 @@ namespace MyUserApp.Services
             }
         }
 
+        /// <summary>
+        /// R2-M7: circles that earlier versions placed on sideways photos (they ignored the EXIF orientation) are moved to
+        /// the same spot on the upright photo the app now shows. Only photos whose file can be read are changed (the
+        /// orientation is in the file); DICOM pictures have none. Runs on the loaded copy; the file is rewritten at the next save.
+        /// </summary>
+        internal static void TurnCirclesUpright(InspectionReportModel r)
+        {
+            if (r.PictureOrientation >= 1) return;
+            foreach (var (path, circles) in r.AnnotationsByImage)
+            {
+                if (circles == null || circles.Count == 0) continue;
+                var o = PictureRenderer.ReadOrigin(path);
+                if (o == SkiaSharp.SKEncodedOrigin.TopLeft) continue;
+                var (w, h) = PictureRenderer.RawSize(path);
+                if (w == 0 || h == 0) continue;
+                foreach (var a in circles)
+                {
+                    (a.CenterX, a.CenterY, a.Radius) = PictureRenderer.ToUpright(a.CenterX, a.CenterY, a.Radius, o, w, h);
+                    if (a.AiOriginal is { } ai)
+                    {
+                        var (x, y, rr) = PictureRenderer.ToUpright(ai.CenterX, ai.CenterY, ai.Radius, o, w, h);
+                        a.AiOriginal = new AiPosition(x, y, rr);
+                    }
+                }
+                AppLog.Info($"Circles of {path} moved to the upright photo (EXIF orientation {o})");
+            }
+            r.PictureOrientation = 1;
+        }
+
         public bool DeleteReport(InspectionReportModel report)
         {
             if (report == null) return false;
@@ -130,6 +160,7 @@ namespace MyUserApp.Services
         public bool AddReport(InspectionReportModel report)
         {
             if (report == null) return false;
+            report.PictureOrientation = 1;          // new circles are drawn on upright photos
             if (_allReports.Any(r => r != report && r.ReportId == report.ReportId))
                 report.ReportId = Guid.NewGuid();     // R2-M6: never two reports with one ID
             bool added = !_allReports.Contains(report);
@@ -148,7 +179,7 @@ namespace MyUserApp.Services
             if (updatedReport == null) return false;
             int index = _allReports.IndexOf(updatedReport);
             if (index == -1) index = _allReports.FindIndex(r => r.ReportId == updatedReport.ReportId);
-            if (index == -1) _allReports.Add(updatedReport);
+            if (index == -1) { updatedReport.PictureOrientation = 1; _allReports.Add(updatedReport); }
             else _allReports[index] = updatedReport;
             return SaveReports();
         }

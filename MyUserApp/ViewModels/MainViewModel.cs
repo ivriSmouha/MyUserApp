@@ -113,7 +113,16 @@ namespace MyUserApp.ViewModels
         /// </summary>
         private async Task OnReportSubmissionSucceededAsync(InspectionReportModel report, UserModel user)
         {
-            await ShowImageEditorAsync(report, user, AuthorType.Inspector);
+            // R2-L4: the creator opens the report in the role the report gives them; one who is not assigned goes to the Hub
+            var role = new ProjectDisplayViewModel(report, user);
+            if (Services.UserService.SameName(report.InspectorName, user.Username) || Services.UserService.SameName(report.VerifierName, user.Username))
+            {
+                await ShowImageEditorAsync(report, user, role.CurrentUserRole);
+                return;
+            }
+            MessageBox.Show($"The report was created. You are not its inspector or verifier ({report.InspectorName} / {report.VerifierName}), " +
+                            "so it is not opened for editing.", "Report created", MessageBoxButton.OK, MessageBoxImage.Information);
+            ShowProjectHub(user);
         }
 
         /// <summary>

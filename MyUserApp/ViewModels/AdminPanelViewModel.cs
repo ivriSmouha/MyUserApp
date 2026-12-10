@@ -150,13 +150,13 @@ namespace MyUserApp.ViewModels
             LogoutCommand = new RelayCommand(param => OnLogoutRequested?.Invoke());
             SwitchThemeCommand = new RelayCommand(_ => ThemeService.Instance.SwitchTheme());
 
-            AddAircraftTypeCommand = new RelayCommand(AddAircraftType, _ => !string.IsNullOrEmpty(NewAircraftType));
+            AddAircraftTypeCommand = new RelayCommand(AddAircraftType, _ => !string.IsNullOrWhiteSpace(NewAircraftType));
             DeleteAircraftTypeCommand = new RelayCommand(DeleteAircraftType);
-            AddAircraftSideCommand = new RelayCommand(AddAircraftSide, _ => !string.IsNullOrEmpty(NewAircraftSide));
+            AddAircraftSideCommand = new RelayCommand(AddAircraftSide, _ => !string.IsNullOrWhiteSpace(NewAircraftSide));
             DeleteAircraftSideCommand = new RelayCommand(DeleteAircraftSide);
-            AddReasonCommand = new RelayCommand(AddReason, _ => !string.IsNullOrEmpty(NewReason));
+            AddReasonCommand = new RelayCommand(AddReason, _ => !string.IsNullOrWhiteSpace(NewReason));
             DeleteReasonCommand = new RelayCommand(DeleteReason);
-            AddTailNumberCommand = new RelayCommand(AddTailNumber, _ => !string.IsNullOrEmpty(NewTailNumber));
+            AddTailNumberCommand = new RelayCommand(AddTailNumber, _ => !string.IsNullOrWhiteSpace(NewTailNumber));
             DeleteTailNumberCommand = new RelayCommand(DeleteTailNumber);
             AddTestDateCommand = new RelayCommand(AddTestDate, _ => !string.IsNullOrWhiteSpace(NewTestDate));
             DeleteTestDateCommand = new RelayCommand(DeleteTestDate);
@@ -227,7 +227,7 @@ namespace MyUserApp.ViewModels
         /// <summary>
         /// Determines if the AddUserCommand can be executed.
         /// </summary>
-        private bool CanAddNewUser() => !string.IsNullOrEmpty(NewUsername) && !string.IsNullOrEmpty(NewPassword);
+        private bool CanAddNewUser() => !string.IsNullOrWhiteSpace(NewUsername) && !string.IsNullOrWhiteSpace(NewPassword);   // L5
 
         /// <summary>
         /// Executes the logic to add a new user.

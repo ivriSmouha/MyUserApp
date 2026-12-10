@@ -38,25 +38,18 @@ namespace MyUserApp.Services
             }
         }
 
-        private static ImageSource FromPhoto(string path)
-        {
-            var bmp = new BitmapImage();
-            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            bmp.BeginInit();
-            bmp.CacheOption = BitmapCacheOption.OnLoad;       // the file is not kept open (it can be deleted)
-            bmp.DecodePixelWidth = Width;
-            bmp.StreamSource = fs;
-            bmp.EndInit();
-            bmp.Freeze();
-            return bmp;
-        }
+        private static ImageSource FromPhoto(string path) => Small(path);    // upright (R2-M7), file not kept open
+        private static ImageSource FromDicom(string path) => Small(path);
 
-        private static ImageSource FromDicom(string path)
+        /// <summary>The picture as the editor shows it, drawn into a 256 px wide 32-bit bitmap.</summary>
+        private static ImageSource Small(string path)
         {
-            using var full = PictureRenderer.Load(path);
+            using var full = PictureRenderer.Load(path, out _, PictureRenderer.EditorMaxPhotoSide);
             int h = Math.Max(1, (int)Math.Round((double)full.Height * Width / full.Width));
-            using var small = full.Resize(new SKImageInfo(Width, h, SKColorType.Bgra8888, SKAlphaType.Premul), SKFilterQuality.Medium);
-            if (small == null) return null;
+            using var small = new SKBitmap(new SKImageInfo(Width, h, SKColorType.Bgra8888, SKAlphaType.Premul));
+            using (var canvas = new SKCanvas(small))
+            using (var paint = new SKPaint { FilterQuality = SKFilterQuality.Medium, IsAntialias = true })
+                canvas.DrawBitmap(full, new SKRect(0, 0, Width, h), paint);
             var wb = BitmapSource.Create(small.Width, small.Height, 96, 96, PixelFormats.Pbgra32, null,
                                          small.GetPixels(), small.ByteCount, small.RowBytes);
             wb.Freeze();

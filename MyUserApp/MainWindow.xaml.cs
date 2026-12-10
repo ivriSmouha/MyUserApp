@@ -35,7 +35,14 @@ namespace MyUserApp
 
                     // 3. Call the ViewModel's new method to see if it's safe to close.
                     //    This method contains the logic to show the "Yes/No/Cancel" dialog if IsDirty is true.
-                    bool canClose = await editorVM.CanCloseAsync();
+                    bool canClose;
+                    try { canClose = await editorVM.CanCloseAsync(); }
+                    catch (Exception ex)          // async void: nothing may escape (M15); the window stays open, work kept
+                    {
+                        MyUserApp.Services.AppLog.Error("Closing the editor failed", ex);
+                        App.ShowCrashMessage(ex);
+                        return;
+                    }
 
                     // 4. If the user did NOT cancel the operation, close the application.
                     if (canClose)

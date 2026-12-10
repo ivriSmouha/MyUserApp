@@ -54,8 +54,9 @@ namespace MyUserApp.ViewModels
             Report = report;
 
             // Determine the user's role(s) for this specific report.
-            bool isInspector = report.InspectorName == currentUser.Username;
-            bool isVerifier = report.VerifierName == currentUser.Username;
+            // L9: one rule for user names everywhere (case and surrounding spaces ignored)
+            bool isInspector = Services.UserService.SameName(report.InspectorName, currentUser.Username);
+            bool isVerifier = Services.UserService.SameName(report.VerifierName, currentUser.Username);
 
             if (isInspector && isVerifier)
             {

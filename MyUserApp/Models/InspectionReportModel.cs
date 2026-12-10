@@ -86,6 +86,12 @@ namespace MyUserApp.Models
         /// </summary>
         public Dictionary<string, List<string>> AiNotesByImage { get; set; } = new Dictionary<string, List<string>>();
 
+        /// <summary>
+        /// R2-M7: 1 when the circles are placed on photos turned upright by their EXIF orientation. Reports saved by
+        /// earlier versions (0) have their circles moved to the upright photo once, when they are loaded.
+        /// </summary>
+        public int PictureOrientation { get; set; }
+
         /// <summary>A deep copy (lists, dictionaries, circles and adjustments are new objects).</summary>
         public InspectionReportModel Clone() =>
             JsonSerializer.Deserialize<InspectionReportModel>(JsonSerializer.Serialize(this));
@@ -109,6 +115,7 @@ namespace MyUserApp.Models
             ImageStatuses = c.ImageStatuses;
             AnnotationsByImage = c.AnnotationsByImage;
             AdjustmentsByImage = c.AdjustmentsByImage;
+            PictureOrientation = c.PictureOrientation;
             AiNotesByImage = c.AiNotesByImage;
         }
 

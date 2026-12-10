@@ -90,7 +90,9 @@ namespace MyUserApp.ViewModels
 
         // Canvas view transformation state
         private float _zoomScale = 1.0f;
-        private float _fitScale = 1.0f;      // M11: the scale that fits the picture; zooming out may go to half of it
+        private float _fitScale = 1.0f;
+        private SKColorFilter _filter;
+        private (float, float) _filterKey = (0f, 1f);      // M11: the scale that fits the picture; zooming out may go to half of it
         private SKPoint _panOffset = SKPoint.Empty;
         private float _rotationDegrees = 0f;
         private SKImageInfo _lastCanvasInfo;
@@ -534,7 +536,7 @@ namespace MyUserApp.ViewModels
                 {
                     (bitmap, dicom, fileCircles) = await Task.Run(() =>
                     {
-                        var bmp = PictureRenderer.Load(path, out var file);
+                        var bmp = PictureRenderer.Load(path, out var file, PictureRenderer.EditorMaxPhotoSide);   // R2-M8
                         return (bmp, file, ReadFileCircles(file, path));
                     });
                 }
@@ -817,8 +819,14 @@ namespace MyUserApp.ViewModels
             canvas.RotateDegrees(_rotationDegrees);
             canvas.Scale(_zoomScale);
 
-            using (var filter = PictureRenderer.CreateColorFilter(BrightnessValue, ContrastValue))
-            using (var bitmapPaint = new SKPaint { ColorFilter = filter })
+            // R2-M8 / L4: one colour filter until brightness or contrast change (not a new native object per repaint)
+            if (_filterKey != (BrightnessValue, ContrastValue))
+            {
+                _filter?.Dispose();
+                _filter = PictureRenderer.CreateColorFilter(BrightnessValue, ContrastValue);
+                _filterKey = (BrightnessValue, ContrastValue);
+            }
+            using (var bitmapPaint = new SKPaint { ColorFilter = _filter })
             {
                 canvas.DrawBitmap(_currentBitmap, -_currentBitmap.Width / 2f, -_currentBitmap.Height / 2f, bitmapPaint);
             }
@@ -973,7 +981,7 @@ namespace MyUserApp.ViewModels
             }
             if (_currentMode == InteractionMode.Drawing && _previewAnnotation != null)
             {
-                if (_currentBitmap != null && _previewAnnotation.Radius * _currentBitmap.Width > 5)
+                if (_currentBitmap != null && _previewAnnotation.Radius * _currentBitmap.Width > EditorInteraction.MinDrawnRadiusPx)
                 {
                     ExecuteCommand(new AddAnnotationCommand(CurrentAnnotations, _previewAnnotation));
                     SelectedAnnotation = _previewAnnotation;
@@ -1046,7 +1054,7 @@ namespace MyUserApp.ViewModels
             catch (Exception ex)
             {
                 // If the cursors fail to load, fall back to default cursors to prevent a crash.
-                Console.WriteLine($"Error loading custom cursors: {ex.Message}");
+                AppLog.Warn("Custom cursors not loaded; standard cursors are used", ex);
                 _defaultCursor = Cursors.Arrow;
                 _drawCursor = Cursors.Cross; // A good fallback for drawing.
                 _panCursor = Cursors.SizeAll; // A good fallback for panning.
@@ -1449,6 +1457,11 @@ namespace MyUserApp.ViewModels
         public void DeleteSelectedAnnotation(object _ = null)
         {
             if (SelectedAnnotation == null || !IsAnnotationEditable(SelectedAnnotation)) return;
+            if (CurrentAnnotations == null || !CurrentAnnotations.Contains(SelectedAnnotation))     // R2-L1: a ghost selection
+            {
+                SelectedAnnotation = null;
+                return;
+            }
             ExecuteCommand(new DeleteAnnotationCommand(CurrentAnnotations, SelectedAnnotation));
             SelectedAnnotation = null;
         }
@@ -1459,6 +1472,7 @@ namespace MyUserApp.ViewModels
             var command = UndoStack.Pop();
             command.UnExecute();
             RedoStack.Push(command);
+            DropGhostSelection();
             InvalidateCanvas();
             UpdateCommandStates();
             RefreshDirty();       // H6: compared with the last save, not "is anything left to undo"
@@ -1470,9 +1484,17 @@ namespace MyUserApp.ViewModels
             var command = RedoStack.Pop();
             command.Execute();
             UndoStack.Push(command);
+            DropGhostSelection();
             InvalidateCanvas();
             UpdateCommandStates();
             SetDirty();
+        }
+
+        /// <summary>R2-L1: a circle that Undo/Redo took away is no longer selected (Delete would push an empty command).</summary>
+        private void DropGhostSelection()
+        {
+            if (SelectedAnnotation != null && (CurrentAnnotations == null || !CurrentAnnotations.Contains(SelectedAnnotation)))
+                SelectedAnnotation = null;
         }
 
         private bool CanUndo(object _ = null) => UndoStack.Any();
@@ -1554,7 +1576,7 @@ namespace MyUserApp.ViewModels
                 // R4-M3 / M2: measured in image pixels, so the grab band is the same all round (it was 23 % wider above
                 // and below on a 3520 x 4318 picture); 5 screen pixels outside the line still grab it
                 double rPx = annotation.Radius * _currentBitmap.Width;
-                if (PixelDistance(relativePoint, annotation.CenterX, annotation.CenterY) <= rPx + 5 / _zoomScale) return annotation;
+                if (PixelDistance(relativePoint, annotation.CenterX, annotation.CenterY) <= rPx + EditorInteraction.GrabBandScreenPx / _zoomScale) return annotation;
             }
             return null;
         }
@@ -1581,7 +1603,7 @@ namespace MyUserApp.ViewModels
             _editGrabScreen = screenPoint;
             _editDragging = false;
             double rPx = annotation.Radius * _currentBitmap.Width;
-            double rim = Math.Min(10 / _zoomScale, 0.35 * rPx);      // rim band, image pixels
+            double rim = Math.Min(EditorInteraction.RimBandScreenPx / _zoomScale, EditorInteraction.RimMaxFraction * rPx);      // rim band, image pixels
             // R4-M3: the resize band is centred on the visible line (inside and just outside it)
             bool onRim = Math.Abs(PixelDistance(imagePoint, annotation.CenterX, annotation.CenterY) - rPx) <= rim;
             _currentMode = onRim ? InteractionMode.Resizing : InteractionMode.Moving;
@@ -1594,7 +1616,7 @@ namespace MyUserApp.ViewModels
             if (!_editDragging)
             {
                 float dxs = x - _editGrabScreen.X, dys = y - _editGrabScreen.Y;
-                if (dxs * dxs + dys * dys < 9) return;              // under 3 px: still a click
+                if (dxs * dxs + dys * dys < EditorInteraction.ClickScreenPx * EditorInteraction.ClickScreenPx) return;   // still a click
                 _editDragging = true;
             }
             SKPoint? p = ScreenToImageCoordinates(new SKPoint(x, y));
@@ -1608,7 +1630,7 @@ namespace MyUserApp.ViewModels
             {
                 // radius = distance from the centre to the pointer (at least 6 px, as small as a drawn circle may be)
                 double rPx = PixelDistance(p.Value, _editTarget.CenterX, _editTarget.CenterY);
-                _editTarget.Radius = Math.Max(rPx, 6) / _currentBitmap.Width;
+                _editTarget.Radius = Math.Max(rPx, EditorInteraction.MinResizedRadiusPx) / _currentBitmap.Width;
             }
             InvalidateCanvas();
         }
@@ -1670,10 +1692,26 @@ namespace MyUserApp.ViewModels
             _currentBitmap?.Dispose();
             _currentBitmap = null;
             _loadedDicom = null;
+            _filter?.Dispose();
+            _filter = null;
         }
         #endregion
     }
 
+
+    /// <summary>The editor's pointer thresholds in one place (screen pixels are divided by the zoom; image pixels are not).</summary>
+    public static class EditorInteraction
+    {
+        /// <summary>A press this far outside a circle's line still grabs it (R4-M3).</summary>
+        public const float GrabBandScreenPx = 5;
+        /// <summary>Half-width of the resize band centred on the line, at most this fraction of the radius.</summary>
+        public const float RimBandScreenPx = 10;
+        public const double RimMaxFraction = 0.35;
+        /// <summary>A press that moves less than this is a click (selects only).</summary>
+        public const float ClickScreenPx = 3;
+        /// <summary>Smallest radius a resize leaves, and the smallest drawn circle that is kept (image pixels).</summary>
+        public const double MinResizedRadiusPx = 6, MinDrawnRadiusPx = 5;
+    }
 
     public class ImageItemModel : BaseViewModel
     {

@@ -10,27 +10,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Remove="Effects\**" />
-    <EmbeddedResource Remove="Effects\**" />
-    <None Remove="Effects\**" />
-    <Page Remove="Effects\**" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <Compile Remove="Converters\AuthorToBrushConverter.cs" />
-    <Compile Remove="Converters\ImageAwareSizeConverter.cs" />
-    <Compile Remove="Converters\RelativePositionConverter.cs" />
-    <Compile Remove="Converters\RelativeSizeConverter.cs" />
-    <Compile Remove="Converters\SelectedToBorderBrushConverter.cs" />
-    <Compile Remove="Converters\SelectedToBrushConverter.cs" />
-    <Compile Remove="Converters\SelectedToStrokeThicknessConverter.cs" />
-    <Compile Remove="Converters\SimpleImagePositionConverter.cs" />
-    <Compile Remove="Converters\SimpleImageSizeConverter.cs" />
-    <Compile Remove="Services\ImageExportService.cs" />
-    <Compile Remove="ViewModels\DashboardViewModel.cs" />
-  </ItemGroup>
-
-  <ItemGroup>
     <None Remove="Cursors\account.cur" />
     <None Remove="Cursors\alternate.cur" />
     <None Remove="Cursors\cross.cur" />

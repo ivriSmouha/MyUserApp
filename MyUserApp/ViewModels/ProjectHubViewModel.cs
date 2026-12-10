@@ -411,9 +411,10 @@ namespace MyUserApp.ViewModels
         }
 
         // Methods for image preview navigation.
-        private void ShowNextImage(object obj) { _currentImageIndex++; UpdateImageDisplay(); }
+        // R2-L5: the index never leaves the picture list (a second click or a stale button state can't go past the end)
+        private void ShowNextImage(object obj) { if (CanShowNextImage()) _currentImageIndex++; UpdateImageDisplay(); }
         private bool CanShowNextImage() => _selectedProject != null && _selectedProject.Report.ImagePaths.Count > 1 && _currentImageIndex < _selectedProject.Report.ImagePaths.Count - 1;
-        private void ShowPreviousImage(object obj) { _currentImageIndex--; UpdateImageDisplay(); }
+        private void ShowPreviousImage(object obj) { if (CanShowPreviousImage()) _currentImageIndex--; UpdateImageDisplay(); }
         private bool CanShowPreviousImage() => _selectedProject != null && _currentImageIndex > 0;
 
         /// <summary>
@@ -427,6 +428,7 @@ namespace MyUserApp.ViewModels
             BitmapSource imageToShow = null;
             if (_selectedProject != null && _selectedProject.Report.ImagePaths.Any())
             {
+                _currentImageIndex = Math.Clamp(_currentImageIndex, 0, _selectedProject.Report.ImagePaths.Count - 1);
                 ImageCounterText = $"Image {_currentImageIndex + 1} of {_selectedProject.Report.ImagePaths.Count}";
                 string imagePath = _selectedProject.Report.ImagePaths[_currentImageIndex];
 
@@ -448,8 +450,9 @@ namespace MyUserApp.ViewModels
                     bitmap.Freeze();
                     imageToShow = bitmap;
                 }
-                catch
+                catch (Exception ex)
                 {
+                    AppLog.Warn("The placeholder picture could not be loaded", ex);
                     imageToShow = null;
                 }
                 ImageCounterText = "No Images";
