@@ -18,9 +18,39 @@ annotation tag (0033,1070), in the format the original FOD files use (y counted 
 ## Settings (`Models/Fod/fod_deploy.json`, editable on the station)
 
 * `thr`, `merge_mm`, `validated_parts`: from NDEX `deploy.json`.
-* `execution_provider`: `auto` (DirectML on any DirectX 12 GPU if there is one, else the CPU), `cpu`, `directml`.
+* `execution_provider`: `auto` (default: DirectML on a DirectX 12 GPU; if DirectML cannot start, or fails on its
+  first run, the CPU), `cpu` (force the CPU), `directml` (GPU only, an error instead of the fallback).
+* `gpu_adapter`: `""` (default) = the GPU with the most video memory; a number = that DXGI adapter index (FodCli
+  lists them); text = the first GPU whose name contains it, e.g. `"A5000"`. No match: the default, with a note.
+* `cpu_threads`: `0` = ONNX Runtime's default (one per physical core).
 * `tta`: flip test-time augmentation as NDEX validated it; `false` is 3 times faster but not what was tested.
+* `tta_batched`: `true` = the 3 flips of a tile in one network call; `false` = one call per flip (same alarms,
+  each flip timed in the log).
 * `display_radius_factor`: drawn circle = 1.8 x the detector's object radius (as NDEX's overlay draws it).
+
+Inference is fp32 on both providers (no fp16). The app loads the models and runs each once on a 768 px tile in the
+background at start-up (DirectML compiles its shaders on the first run), so the first Detect click is not slow; a
+click during the warm-up waits for it.
+
+## Log
+
+`%LOCALAPPDATA%\MyUserApp\logs\fod-YYYY-MM.jsonl` (the program folder may be read-only; if the log folder cannot
+be written, `%TEMP%\MyUserApp\logs`). One JSON object per line:
+
+* `"event":"start"`: provider and GPU actually used (`provider`, `adapter`, `adapter_index`, `adapter_vram_mb`),
+  `load_ms`, `warmup_ms`, `note` (why the CPU or another GPU was used), `error`.
+* `"event":"detect"`: `file`, `path`, `part`, `width`, `height`, `bits_stored`, `f15i_converted`, `provider`,
+  `adapter`, `cold` (first run without warm-up), `tta_flips`, `tta_batched`, `threshold`, `detections`, `top_score`,
+  `warnings`, and `ms`, the time of each step in milliseconds in the order they ran:
+  `load_models` (only if this detection loaded them), `read_decode`, `f15i_convert` (12-bit only), `half_size`,
+  `log1p`, `blur_sigma60`, `blur_sigma12`, `channels_clip`, `tensor_copy` (tiles into the input tensors, all models),
+  `infer:hp_all`, `infer:hps1_all` (network calls of each model, all tiles; `infer:<model>:orig|hflip|vflip` when
+  `tta_batched` is false), `flip_back_accumulate`, `average_models`, `peaks_nms` (maximum filter, peaks, radius),
+  `merge` (6 mm), `annotations` (to the editor's circles), `total`.
+
+```
+{"time":"2026-12-10T15:02:11.482+02:00","event":"detect","file":"L7.dcm",...,"provider":"DirectML","adapter":"NVIDIA RTX A5000","cold":false,...,"ms":{"read_decode":71.2,"half_size":9.1,...,"total":2512.4}}
+```
 
 ## Re-exporting after NDEX changes its models
 
@@ -59,5 +89,8 @@ variables are set (X-ray files are never committed; use copies):
 ## Timing
 
 ```
-dotnet run --project tools\FodCli -c Release -- --provider cpu C:\path\to\pictures
+dotnet run --project tools\FodCli -c Release -- --provider directml --warmup --steps C:\path\to\pictures
 ```
+
+`--provider cpu|directml|auto`, `--gpu-adapter A5000`, `--warmup` (else the first picture is a cold run),
+`--split-flips`, `--repeat N`, `--steps` (print every step), `--steps-csv FILE`, `--log [DIR]` (the app's log).

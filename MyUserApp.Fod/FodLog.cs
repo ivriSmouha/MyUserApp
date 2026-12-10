@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace MyUserApp.Fod
@@ -14,6 +16,8 @@ namespace MyUserApp.Fod
     {
         private static readonly object Gate = new();
         private static readonly UTF8Encoding Utf8 = new(false);
+        // readable lines: "+02:00", Hebrew file names and backslashes as they are (the file is UTF-8)
+        private static readonly JsonSerializerOptions Json = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
         public static string DefaultFolder =>
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MyUserApp", "logs");
@@ -26,7 +30,7 @@ namespace MyUserApp.Fod
         /// </summary>
         public static string? Append(JsonObject record, string? folder = null)
         {
-            string line = record.ToJsonString() + "\n";
+            string line = record.ToJsonString(Json) + "\n";
             foreach (var dir in new[] { folder ?? DefaultFolder, Path.Combine(Path.GetTempPath(), "MyUserApp", "logs") })
             {
                 try
