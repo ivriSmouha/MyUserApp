@@ -33,14 +33,14 @@ Product decisions taken while fixing are listed at the end.
 |---|---|---|---|---|
 | R4-M1 | Detect again throws away adjusted AI circles | fixed | c970ff7 | Detect again replaces only untouched AI circles; adjusted ones are kept and a new alarm inside a kept circle is not added again; the result line says how many were kept. Test: `R4M1_DetectAgain_*`. |
 | R4-M2 | A moved AI circle keeps no record of the adjustment | fixed | c970ff7 | Option 1: the circle stays AI/red, gets `AdjustedBy` (user) and `AiOriginal` (the detector's position), drawn dashed; undo removes the mark with the move. Saved in the report JSON and as an `AdjustedBy` attribute of EllipseAnnotation (non-Latin-1 names as character references); unchanged circles keep the vendor's exact bytes. Tests: `DetectionTests.R4M2_*`. |
-| R4-M3 | Hit area 23 % larger vertically; a press there resizes | fixed | (this) | Grab area = circle + 5 screen pixels, measured in pixels (same all round); the resize band is centred on the line, so a press just outside draws a new circle and the rim is still easy to grab. |
-| R4-M5 | DICOM thumbnails rendered at full size on the UI thread | fixed | (this) | ThumbnailLoader: thumbnails made off the UI thread, 256 px wide (DICOM rendered once and scaled down), cached by file time; Hub preview uses it too and drops stale loads. |
-| R4-M6 | Circles stored in a DICOM are invisible; re-saving duplicates them | fixed | (this) | Circles stored in a DICOM are shown read-only in their own colour (never edited, saved into the report or exported twice). Saving skips circles the layer already has (±0.5 px); stored elements stay byte-for-byte. |
+| R4-M3 | Hit area 23 % larger vertically; a press there resizes | fixed | 8302464 | Grab area = circle + 5 screen pixels, measured in pixels (same all round); the resize band is centred on the line, so a press just outside draws a new circle and the rim is still easy to grab. |
+| R4-M5 | DICOM thumbnails rendered at full size on the UI thread | fixed | 8302464 | ThumbnailLoader: thumbnails made off the UI thread, 256 px wide (DICOM rendered once and scaled down), cached by file time; Hub preview uses it too and drops stale loads. |
+| R4-M6 | Circles stored in a DICOM are invisible; re-saving duplicates them | fixed | 8302464 | Circles stored in a DICOM are shown read-only in their own colour (never edited, saved into the report or exported twice). Saving skips circles the layer already has (±0.5 px); stored elements stay byte-for-byte. |
 | R4-M7 | Wrong model file or bad settings: nonsense alarms, no warning | fixed | c970ff7 | `model_sha256` in fod_deploy.json (written by tools/export_onnx.py) checked at load; thr in (0,1), merge_mm, pixel_mm, display_radius_factor > 0, cpu_threads ≥ 0, execution_provider in auto/directml/cpu; anything else refuses to start with a plain sentence. Adapter mismatch was already a ProviderNote, now shown. Tests: `RobustnessTests.R4M7_*`. |
 | R4-M8 | ~4 GB (GPU) / ~9 GB (CPU) process memory | partly | c970ff7 | CPU sessions run without the ONNX memory arena (memory is returned after each run; results unchanged, CPU parity tests pass). GPU memory and the effect on the station not measured here: manual check. |
 | R4-L1 | Model and settings faults show raw technical messages | fixed | c970ff7 | Setup faults become `FodSetupException` with one sentence ("The FOD detector is not installed correctly (a model file is damaged...). Manual inspection is not affected. Contact support."), Hebrew + English in the box, technical text in the app log; the Detect button reads "Detect FOD (unavailable)" with the reason as tooltip, and still retries on click. Tests: `RobustnessTests.R4L1_*`. |
 | R4-L2 | Single export says "exported successfully" when it wrote nothing | fixed | 4d2a0c1 | Single export says success only when the file was written; otherwise it names the picture and the reason. |
-| R4-L3 | Compressed DICOM can't be opened; codec package not registered | fixed | (this) | App.ConfigureDicom registers NativeTranscoderManager (fo-dicom.Codecs): compressed DICOM opens in the editor and the detector. |
+| R4-L3 | Compressed DICOM can't be opened; codec package not registered | fixed | 8302464 | App.ConfigureDicom registers NativeTranscoderManager (fo-dicom.Codecs): compressed DICOM opens in the editor and the detector. |
 | R4-L5 | ONNX `SessionOptions` never disposed | fixed | c970ff7 | SessionOptions are disposed once the sessions are created (DirectML and CPU). |
 
 ## Earlier issues (status in round 4 → now)
@@ -54,12 +54,12 @@ Product decisions taken while fixing are listed at the end.
 | H7 | One undecodable image makes Save crash | Changed | fixed | 4d2a0c1 | An undecodable picture is skipped and listed with the reason in the one completion message; the others are exported. |
 | H1 | Combined report groups by type | Fixed (main trigger) | pending | | residual: two (R) reports, first wins |
 | H2 | Combined report never works with default side names | Fixed for new installs | pending | | residual: old `Left`/`Right` options |
-| M15 | No global exception handling and no logging | Still present | fixed | (this) | App hooks DispatcherUnhandledException (logged, message says unsaved work is still open, app keeps running), TaskScheduler.UnobservedTaskException and AppDomain.UnhandledException; all go to the app log. async void handlers catch and log. |
+| M15 | No global exception handling and no logging | Still present | fixed | 8302464 | App hooks DispatcherUnhandledException (logged, message says unsaved work is still open, app keeps running), TaskScheduler.UnobservedTaskException and AppDomain.UnhandledException; all go to the app log. async void handlers catch and log. |
 | M10 | Closing with unsaved changes asks twice | Still present | fixed | fb155af | After "No" the editor is back to the saved state, so it is not dirty and a second close doesn't ask. |
 | M3 | UI selection state saved and changes export colours | Still present | fixed | fb155af, 4d2a0c1 | Selection not saved; exports draw circles in the author's colour (the selected one too). Test: `M3_ExportedColour_IsTheAuthorColour_EvenWhenSelected`. |
-| M17 | Vulnerable / unused NuGet packages | Worse | fixed | (this) | System.Security.Cryptography.Xml pinned to 10.0.16 (patched; FreeSpire.XLS pulls in 4.5.0). fo-dicom.Codecs is now used (R4-L3). |
+| M17 | Vulnerable / unused NuGet packages | Worse | fixed | 8302464 | System.Security.Cryptography.Xml pinned to 10.0.16 (patched; FreeSpire.XLS pulls in 4.5.0). fo-dicom.Codecs is now used (R4-L3). |
 | R2-M5 | Partially valid JSON loads and crashes later | Still present | fixed | ce22530 | `ReportService.Normalize`: null records, lists and dictionaries repaired, missing names rebuilt, repairs listed to the user. Users checked in `UserService.Reload`. |
-| M16 | Concurrent use or locked files: last writer wins | Still present | fixed | (this) | Single instance per data folder (named Global mutex, any Windows account): a second copy says the app is already open and exits. Saves stay atomic (R3-C1). |
+| M16 | Concurrent use or locked files: last writer wins | Still present | fixed | 8302464 | Single instance per data folder (named Global mutex, any Windows account): a second copy says the app is already open and exits. Saves stay atomic (R3-C1). |
 | R2-M6 | Two reports with the same ReportId | Still present | fixed | ce22530 | Duplicate ReportIds get new IDs at load (user told); `UpdateReport` finds the report by reference first; `AddReport` never adds a second report with the same ID. |
 | M7 | Editor rewrites the project name in another format | Still present | fixed | fb155af | One name format, `InspectionReportModel.BuildProjectName` ("Type * Tail (Side)", Report Entry's), used by the editor too. |
 | R2-M7 | EXIF orientation ignored | Still present | pending | | |
@@ -68,21 +68,21 @@ Product decisions taken while fixing are listed at the end.
 | R2-M2 | Delete Image during an export crashes the export | Still present | fixed | fb155af, 4d2a0c1 | Save exports from its own snapshot (new objects), so Delete Image during an export can't change it; a second Save while one runs is ignored. Test: `R2M2_DeleteImageDuringSave_DoesNotCrash`. |
 | M8 | Export overwrites same-name files, mislabels formats | Partly fixed | fixed | 4d2a0c1 | Same as R4-L4. |
 | R2-M1 | Exported image held open crashes Save | Changed | fixed | 4d2a0c1 | A JPEG held open by another program is listed ("open in another program; the previous export of it is still there"), the rest is exported. |
-| M13 | Excel → PDF flow weak points, no PDF without Excel | Still present | fixed | (this) | With Excel installed the workbook still opens for editing first; without Excel (or if it can't start) the PDF is made directly from the filled template. PDF written on a worker thread via a temp file; temp workbook deleted; async void caught and logged. |
-| M12 | Excel status mapping duplicated; header fields never filled | Still present | fixed | (this) | ExcelReportService: one 44-cell map (case ignored), header filled (tail number C9, reason I9; location F9 left for the inspector), pictures without a cell listed to the user. Editor copy deleted. |
-| M1 | Circle radius wrong on non-square images | Still present | fixed | (this) | Drawn radius measured in pixels (passes through the pointer in every direction), stored as a fraction of the width like resize. |
-| M11 | "Zoom out" makes large images bigger | Still present | fixed | (this) | Zoom-out limit = min(0.1, half the fit scale); zooming out never enlarges, zooming in never shrinks. |
+| M13 | Excel → PDF flow weak points, no PDF without Excel | Still present | fixed | 8302464 | With Excel installed the workbook still opens for editing first; without Excel (or if it can't start) the PDF is made directly from the filled template. PDF written on a worker thread via a temp file; temp workbook deleted; async void caught and logged. |
+| M12 | Excel status mapping duplicated; header fields never filled | Still present | fixed | 8302464 | ExcelReportService: one 44-cell map (case ignored), header filled (tail number C9, reason I9; location F9 left for the inspector), pictures without a cell listed to the user. Editor copy deleted. |
+| M1 | Circle radius wrong on non-square images | Still present | fixed | 8302464 | Drawn radius measured in pixels (passes through the pointer in every direction), stored as a fraction of the width like resize. |
+| M11 | "Zoom out" makes large images bigger | Still present | fixed | 8302464 | Zoom-out limit = min(0.1, half the fit scale); zooming out never enlarges, zooming in never shrinks. |
 | R2-M3 | Delete Image silently saves every other pending edit | Still present | fixed | fb155af | Delete Image no longer saves the report: it removes the image from the working copy (unsaved change); the app's copy goes to the Recycle Bin when the report is saved; "No" brings the image back. |
 | M18 | Problems in the AI analysis flow | Changed | pending | | see R4-H2, R4-M1, R4-M4 |
-| M2 | Hit-testing uses mixed units | Worse | fixed | (this) | See R4-M3. |
-| M5 | New images default to "serviceable" | Still present | fixed | (this) | New pictures start as לא נבדק (not reviewed); the button marks שמיש / גו"ז. Save says how many are still not reviewed (no question); Excel leaves their cell empty. Existing stored statuses are kept. |
+| M2 | Hit-testing uses mixed units | Worse | fixed | 8302464 | See R4-M3. |
+| M5 | New images default to "serviceable" | Still present | fixed | 8302464 | New pictures start as לא נבדק (not reviewed); the button marks שמיש / גו"ז. Save says how many are still not reviewed (no question); Excel leaves their cell empty. Existing stored statuses are kept. |
 | M4 | "Unserviceable" button never turns red | Fixed | was fixed | | tooltip spelling fixed with M5 |
-| R2-M4 | Image paths from the JSON opened unchecked (UNC) | Still present | fixed | (this) | AppPaths.IsSafeToOpen: network (\\server), device and '..' paths from a report file are never opened (loader, thumbnails, Hub preview, missing check); such pictures stay in the report as 'can't be opened'. |
-| R2-M9 | `[Deleted User]` and admin offered as Inspector/Verifier | Still present | fixed | (this) | Report Entry offers only real non-admin accounts; the editor no longer offers assignees at all (R2-H3). |
-| R3-M2 | Disk fills up with no warning | Worse | fixed | (this) | Warning (not a block) below 5 GB free on the data folder's disk at start-up and on Submit. |
-| M9 | Report Entry drops images with the same name | Still present | fixed | (this) | Same-name pictures from different folders are both kept (L7 (2).jpg); the same file picked twice counts once; per report folder named by its ID. |
+| R2-M4 | Image paths from the JSON opened unchecked (UNC) | Still present | fixed | 8302464 | AppPaths.IsSafeToOpen: network (\\server), device and '..' paths from a report file are never opened (loader, thumbnails, Hub preview, missing check); such pictures stay in the report as 'can't be opened'. |
+| R2-M9 | `[Deleted User]` and admin offered as Inspector/Verifier | Still present | fixed | 8302464 | Report Entry offers only real non-admin accounts; the editor no longer offers assignees at all (R2-H3). |
+| R3-M2 | Disk fills up with no warning | Worse | fixed | 8302464 | Warning (not a block) below 5 GB free on the data folder's disk at start-up and on Submit. |
+| M9 | Report Entry drops images with the same name | Still present | fixed | 8302464 | Same-name pictures from different folders are both kept (L7 (2).jpg); the same file picked twice counts once; per report folder named by its ID. |
 | M6 | Report Entry drops the Test Date | Fixed | was fixed | | |
-| L1 | Thumbnails decode at full resolution | Worse | fixed | (this) | See R4-M5. |
+| L1 | Thumbnails decode at full resolution | Worse | fixed | 8302464 | See R4-M5. |
 | L2 | Thumbnail converter throws on a corrupt image | Fixed | was fixed | | |
 | R3-L4 | Timestamps from the local clock | Still present | pending | | |
 | L10 | Build warnings | Worse | pending | | |
@@ -102,9 +102,9 @@ Product decisions taken while fixing are listed at the end.
 | R3-L2 | Trailing colons in Hebrew PDF labels | Not re-tested | pending | | |
 | L7 | Deleting a project leaves its folders | Still present | pending | | |
 | R2-L5 | Hub "Next" past the end | Still present | pending | | |
-| R2-L6 | Two queued Submit commands create two reports | Still present | fixed | (this) | Submit ignores a second click while one runs. |
-| R3-L1 | Failed submit leaves copied images | Still present | fixed | (this) | A report that can't be saved is not kept in memory and its copied pictures are removed. |
-| R2-L3 | Every copy fails, report still created | Still present | fixed | (this) | If no picture could be copied no empty report is created; partial failures are listed in one message. |
+| R2-L6 | Two queued Submit commands create two reports | Still present | fixed | 8302464 | Submit ignores a second click while one runs. |
+| R3-L1 | Failed submit leaves copied images | Still present | fixed | 8302464 | A report that can't be saved is not kept in memory and its copied pictures are removed. |
+| R2-L3 | Every copy fails, report still created | Still present | fixed | 8302464 | If no picture could be copied no empty report is created; partial failures are listed in one message. |
 | R2-L10 | Accessibility gaps | Still present | pending | | |
 | R2-L8 | Dates always in US format | Still present | pending | | |
 | G-6 | Any assignee can delete a whole report | Still present | pending | | |
@@ -117,10 +117,10 @@ Product decisions taken while fixing are listed at the end.
 
 | ID | Clone | Status | Commit | Notes |
 |---|---|---|---|---|
-| D1 | Excel cell map and Excel → PDF flow, twice | fixed | (this) | One copy in ExcelReportService; the editor's unbound copy removed. |
+| D1 | Excel cell map and Excel → PDF flow, twice | fixed | 8302464 | One copy in ExcelReportService; the editor's unbound copy removed. |
 | D2 | Render + circles + JPG, three times | fixed | 4d2a0c1 | `PictureRenderer` (load, colour filter, compose + JPEG) and `ReportExporter` (names, per-picture export, report folder) replace the three copies. |
 | D3 | Six unused converters | pending | | |
-| D4 | Two `ImageItemModel` classes | fixed | (this) | The unused Models/ImageItemModel.cs removed. |
+| D4 | Two `ImageItemModel` classes | fixed | 8302464 | The unused Models/ImageItemModel.cs removed. |
 | D5 | Add/Remove per option list | pending | | |
 | D6 | Same property-setter body | pending | | |
 | D7 | Image sort order twice | pending | | |
