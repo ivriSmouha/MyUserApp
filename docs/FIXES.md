@@ -1,0 +1,147 @@
+# QA round 4: fixes
+
+Source: `MyUserApp-QA\round4\QA-report-round4.md` (round 4, tip ba698da) and, for the earlier issues, `MyUserApp-QA\FULL-QA-REPORT.md`.
+Branch `fod-integration` only. Each row: issue → status → commit(s). Status words: **fixed**, **partly** (what is left is said), **won't fix** (reason), **was fixed** (already fixed before this round, confirmed by QA), **pending**.
+
+Product decisions taken while fixing are listed at the end.
+
+## Go-live blockers (in the order fixed)
+
+| ID | Issue | Status | Commit | Notes |
+|---|---|---|---|---|
+| C2 | Delete image deletes the user's original file | fixed | C2 | Always removed from the report; only files inside the app's `ReportImages` go to the Recycle Bin; any other file stays, with the note "Removed from the report; original file left in place: <path>" in the editor's status line (no extra box). Tests: `DeleteImageTests`. |
+| R3-C1 | A crash or full disk during save can make the database unreadable | pending | | |
+| R4-H1 | "No, don't save" keeps moved and resized circles | pending | | |
+| H3 | "No, don't save" doesn't discard (brightness, added images) | pending | | |
+| H6 | Undo clears the "unsaved changes" flag | pending | | |
+| R4-H3 | DICOM pictures left out of every JPG export | pending | | |
+| D2 | Render + draw + write JPG block copied three times | pending | | |
+| R4-L4 | Export file names collide; writer doesn't truncate | pending | | |
+| R4-H4 / H4 | Switching pictures quickly shows the wrong picture | pending | | |
+| R4-H2 | Detector warnings and the CPU-fallback note don't reach the inspector | pending | | |
+| R4-M9 | One odd picture moves the detector to the CPU for the session | pending | | |
+| R4-M4 | Long detection: no progress, no cancel, blocks every picture, result can be lost | pending | | |
+| R2-H1 | `ProjectName` used as a folder name unchecked (`..`) | pending | | |
+| R2-H2 | Reports share one export folder | pending | | |
+| H5 | A corrupt or empty data file crashes the app; options silently reset | pending | | |
+| H8 | Plain-text passwords, built-in default accounts | pending | | |
+| R2-H3 | Any assignee can rewrite Inspector/Verifier | pending | | |
+
+## New issues (round 4)
+
+| ID | Issue | Status | Commit | Notes |
+|---|---|---|---|---|
+| R4-M1 | Detect again throws away adjusted AI circles | pending | | |
+| R4-M2 | A moved AI circle keeps no record of the adjustment | pending | | |
+| R4-M3 | Hit area 23 % larger vertically; a press there resizes | pending | | |
+| R4-M5 | DICOM thumbnails rendered at full size on the UI thread | pending | | |
+| R4-M6 | Circles stored in a DICOM are invisible; re-saving duplicates them | pending | | |
+| R4-M7 | Wrong model file or bad settings: nonsense alarms, no warning | pending | | |
+| R4-M8 | ~4 GB (GPU) / ~9 GB (CPU) process memory | pending | | |
+| R4-L1 | Model and settings faults show raw technical messages | pending | | |
+| R4-L2 | Single export says "exported successfully" when it wrote nothing | pending | | |
+| R4-L3 | Compressed DICOM can't be opened; codec package not registered | pending | | |
+| R4-L5 | ONNX `SessionOptions` never disposed | pending | | |
+
+## Earlier issues (status in round 4 → now)
+
+| ID | Issue | Round-4 status | Status | Commit | Notes |
+|---|---|---|---|---|---|
+| C1 | Every non-admin login crashes | Fixed | was fixed | | |
+| C3 | Add Images crashes on a shared sort key | Fixed | was fixed | | |
+| M14 | Data location depends on the working directory / program folder | Still present | pending | | |
+| R3-H1 | Photos stored by absolute path in the program folder | Still present | pending | | |
+| H7 | One undecodable image makes Save crash | Changed | pending | | |
+| H1 | Combined report groups by type | Fixed (main trigger) | pending | | residual: two (R) reports, first wins |
+| H2 | Combined report never works with default side names | Fixed for new installs | pending | | residual: old `Left`/`Right` options |
+| M15 | No global exception handling and no logging | Still present | pending | | |
+| M10 | Closing with unsaved changes asks twice | Still present | pending | | |
+| M3 | UI selection state saved and changes export colours | Still present | pending | | |
+| M17 | Vulnerable / unused NuGet packages | Worse | pending | | |
+| R2-M5 | Partially valid JSON loads and crashes later | Still present | pending | | |
+| M16 | Concurrent use or locked files: last writer wins | Still present | pending | | |
+| R2-M6 | Two reports with the same ReportId | Still present | pending | | |
+| M7 | Editor rewrites the project name in another format | Still present | pending | | |
+| R2-M7 | EXIF orientation ignored | Still present | pending | | |
+| R2-M8 | Large photos: memory and UI-thread cost | Worse | pending | | |
+| R3-M1 | Crash or full disk during export leaves a partial export | Still present | pending | | |
+| R2-M2 | Delete Image during an export crashes the export | Still present | pending | | |
+| M8 | Export overwrites same-name files, mislabels formats | Partly fixed | pending | | |
+| R2-M1 | Exported image held open crashes Save | Changed | pending | | |
+| M13 | Excel → PDF flow weak points, no PDF without Excel | Still present | pending | | |
+| M12 | Excel status mapping duplicated; header fields never filled | Still present | pending | | |
+| M1 | Circle radius wrong on non-square images | Still present | pending | | |
+| M11 | "Zoom out" makes large images bigger | Still present | pending | | |
+| R2-M3 | Delete Image silently saves every other pending edit | Still present | pending | | |
+| M18 | Problems in the AI analysis flow | Changed | pending | | see R4-H2, R4-M1, R4-M4 |
+| M2 | Hit-testing uses mixed units | Worse | pending | | see R4-M3 |
+| M5 | New images default to "serviceable" | Still present | pending | | |
+| M4 | "Unserviceable" button never turns red | Fixed | was fixed | | tooltip spelling fixed with M5 |
+| R2-M4 | Image paths from the JSON opened unchecked (UNC) | Still present | pending | | |
+| R2-M9 | `[Deleted User]` and admin offered as Inspector/Verifier | Still present | pending | | |
+| R3-M2 | Disk fills up with no warning | Worse | pending | | |
+| M9 | Report Entry drops images with the same name | Still present | pending | | |
+| M6 | Report Entry drops the Test Date | Fixed | was fixed | | |
+| L1 | Thumbnails decode at full resolution | Worse | pending | | see R4-M5 |
+| L2 | Thumbnail converter throws on a corrupt image | Fixed | was fixed | | |
+| R3-L4 | Timestamps from the local clock | Still present | pending | | |
+| L10 | Build warnings | Worse | pending | | |
+| R2-L9 | Default Test Date uses the culture's calendar | Still present | pending | | |
+| R2-L2 | Look-alike user names accepted | Still present | pending | | |
+| R2-L11 | Light theme has no selection colours | Still present | pending | | |
+| L5 | Admin input validation | Still present | pending | | |
+| L9 | Role checks case-sensitive | Still present | pending | | |
+| R3-L3 | Exported images lose colour profile and capture time | Still present | pending | | |
+| R2-L7 | Misleading export error for long names | Still present | pending | | |
+| L8 | "Save complete" box asks a question | Still present | pending | | |
+| L3 | Rotation not saved but marks dirty | Still present | pending | | |
+| L4 | Native handle churn, undisposed editors | Worse | pending | | |
+| R2-L1 | Ghost selection after Undo destroys Redo | Still present | pending | | |
+| R2-L4 | Report creator opened as Inspector | Still present | pending | | |
+| L6 | Dead and unfinished code | Worse | pending | | see section 5 |
+| R3-L2 | Trailing colons in Hebrew PDF labels | Not re-tested | pending | | |
+| L7 | Deleting a project leaves its folders | Still present | pending | | |
+| R2-L5 | Hub "Next" past the end | Still present | pending | | |
+| R2-L6 | Two queued Submit commands create two reports | Still present | pending | | |
+| R3-L1 | Failed submit leaves copied images | Still present | pending | | |
+| R2-L3 | Every copy fails, report still created | Still present | pending | | |
+| R2-L10 | Accessibility gaps | Still present | pending | | |
+| R2-L8 | Dates always in US format | Still present | pending | | |
+| G-6 | Any assignee can delete a whole report | Still present | pending | | |
+| G-8 | Deleting a user rewrites past reports | Still present | pending | | |
+| G-12 | Either role can flip a status, no record | Still present | pending | | |
+| G-5 | No audit trail, sign-off or locked state | Still present | pending | | |
+| G-24 | No app/detector version stored | Still present | pending | | |
+
+## Duplicate code (section 4)
+
+| ID | Clone | Status | Commit | Notes |
+|---|---|---|---|---|
+| D1 | Excel cell map and Excel → PDF flow, twice | pending | | |
+| D2 | Render + circles + JPG, three times | pending | | |
+| D3 | Six unused converters | pending | | |
+| D4 | Two `ImageItemModel` classes | pending | | |
+| D5 | Add/Remove per option list | pending | | |
+| D6 | Same property-setter body | pending | | |
+| D7 | Image sort order twice | pending | | |
+| D8 | Loading options into combo boxes | pending | | |
+| — | `.dcm`/`.dicom` test in 12 places | pending | | |
+
+## Code quality (section 5)
+
+| Topic | Status | Commit | Notes |
+|---|---|---|---|
+| Dead code | pending | | |
+| Unused packages | pending | | |
+| `async void` / no global handler | pending | | |
+| Swallowed exceptions | pending | | |
+| Console / Debug output | pending | | |
+| Disposal | pending | | |
+| `FodDetector` lock can't be cancelled while waiting | pending | | |
+| Warm-up failure not shown | pending | | |
+| Magic numbers | pending | | |
+| Naming and hygiene (CS0105, CS1998, CS0618, size of the editor view model) | pending | | |
+
+## Product decisions
+
+(Filled in as the fixes land.)

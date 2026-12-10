@@ -10,9 +10,15 @@ namespace MyUserApp
     {
         public App()
         {
+            ConfigureDicom();
+        }
+
+        /// <summary>fo-dicom set-up for the whole process (also called by the tests).</summary>
+        public static void ConfigureDicom()
+        {
             new DicomSetupBuilder()
-          .RegisterServices(s => s.AddFellowOakDicom().AddImageManager<RawImageManager>())
-          .Build();
+                .RegisterServices(s => s.AddFellowOakDicom().AddImageManager<RawImageManager>())
+                .Build();
         }
 
         protected override void OnStartup(StartupEventArgs e)

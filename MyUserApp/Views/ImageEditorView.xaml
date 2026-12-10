@@ -306,6 +306,20 @@
             </StackPanel>
 
             <!-- סרגל תחתון -->
+            <!-- short notes for the inspector (for example where a removed image's file was left) -->
+            <Border VerticalAlignment="Bottom" HorizontalAlignment="Left" Margin="10,10,10,40" Padding="6,3" Panel.ZIndex="5" CornerRadius="3"
+                    Background="#B0000000" MaxWidth="700">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding StatusNotice}" Value="">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+                <TextBlock Text="{Binding StatusNotice}" Foreground="#FFD54F" TextWrapping="Wrap" FontSize="12"/>
+            </Border>
             <!-- result of the last FOD detection (count, time, warnings) -->
             <Border VerticalAlignment="Bottom" HorizontalAlignment="Left" Margin="10" Padding="6,3" Panel.ZIndex="5" CornerRadius="3"
                     Background="#B0000000" MaxWidth="700">

@@ -203,6 +203,14 @@ namespace MyUserApp.ViewModels
             }
         }
 
+        /// <summary>A short, non-blocking note for the inspector (for example where a removed image's file was left).</summary>
+        private string _statusNotice = "";
+        public string StatusNotice
+        {
+            get => _statusNotice;
+            private set { value ??= ""; if (_statusNotice == value) return; _statusNotice = value; OnPropertyChanged(); }
+        }
+
         /// <summary>Result line of the last FOD detection (count, time, warnings), shown next to the Detect button.</summary>
         private string _aiStatusText = "";
         public string AiStatusText
@@ -1386,6 +1394,22 @@ namespace MyUserApp.ViewModels
             return full.StartsWith(root, StringComparison.OrdinalIgnoreCase);
         }
 
+        /// <summary>
+        /// Deletes the file of an image removed from the report, if it is the app's own copy (inside ReportImages):
+        /// it goes to the Recycle Bin. Any other file is left on disk. Returns a short note for the status line, or null.
+        /// </summary>
+        internal static string RemoveImageFile(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return null;
+            bool ours;
+            try { ours = IsInsideFolder(path, ReportImagesRoot); }
+            catch (Exception) { ours = false; }     // a malformed path is never the app's copy
+            if (!ours)
+                return File.Exists(path) ? $"Removed from the report; original file left in place: {path}" : null;
+            string problem = RecycleBin.Send(path);
+            return problem == null ? null : $"Removed from the report; the file could not be moved to the Recycle Bin ({problem}): {path}";
+        }
+
         private string GetReportImageFolder()
         {
             string? existing = _report.ImagePaths
@@ -1506,7 +1530,8 @@ namespace MyUserApp.ViewModels
             
             string imageToDelete = SelectedImage?.FilePath;
             if (string.IsNullOrEmpty(imageToDelete)) return;
-            var result = MessageBox.Show("Are you sure you want to permanently delete this image and all its annotations?", "Confirm Deletion", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+            var result = MessageBox.Show("Remove this image and all its annotations from the report?\n(The app's own copy goes to the Recycle Bin; a file outside the app's folder is left in place.)",
+                                         "Confirm Deletion", MessageBoxButton.YesNo, MessageBoxImage.Warning);
             if (result != MessageBoxResult.Yes) return;
 
             DeleteExistingExportFolder();
@@ -1535,14 +1560,9 @@ namespace MyUserApp.ViewModels
                 ImageThumbnails.Remove(itemToRemove);
             }
 
-            try
-            {
-                if (File.Exists(imageToDelete)) File.Delete(imageToDelete);
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"Could not delete the image file:\n{ex.Message}", "File Deletion Error", MessageBoxButton.OK, MessageBoxImage.Error);
-            }
+            // C2: the image always leaves the report; only the app's own copy (inside ReportImages) is deleted,
+            // and it goes to the Recycle Bin. A file anywhere else is the user's: it stays where it is.
+            StatusNotice = RemoveImageFile(imageToDelete);
 
             await SaveAndExportFullReportAsync();
             

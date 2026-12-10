@@ -15,6 +15,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FodCli", "tools\FodCli\FodC
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MyUserApp.DicomAnnotations", "MyUserApp.DicomAnnotations\MyUserApp.DicomAnnotations.csproj", "{ADAE7A34-FFCD-48F3-85F2-542A69044DF8}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MyUserApp.Tests", "MyUserApp.Tests\MyUserApp.Tests.csproj", "{05D2EF4A-3BBE-4D33-8459-A91F6F07A5FA}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -41,6 +43,10 @@ Global
 		{ADAE7A34-FFCD-48F3-85F2-542A69044DF8}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{ADAE7A34-FFCD-48F3-85F2-542A69044DF8}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{ADAE7A34-FFCD-48F3-85F2-542A69044DF8}.Release|Any CPU.Build.0 = Release|Any CPU
+		{05D2EF4A-3BBE-4D33-8459-A91F6F07A5FA}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{05D2EF4A-3BBE-4D33-8459-A91F6F07A5FA}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{05D2EF4A-3BBE-4D33-8459-A91F6F07A5FA}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{05D2EF4A-3BBE-4D33-8459-A91F6F07A5FA}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
