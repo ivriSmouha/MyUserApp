@@ -11,18 +11,18 @@ Product decisions taken while fixing are listed at the end.
 |---|---|---|---|---|
 | C2 | Delete image deletes the user's original file | fixed | C2, 7c4c4c3 | Always removed from the report; only files inside the app's `ReportImages` go to the Recycle Bin; any other file stays, with the note "Removed from the report; original file left in place: <path>" in the editor's status line (no extra box). Tests: `DeleteImageTests`. |
 | R3-C1 | A crash or full disk during save can make the database unreadable | fixed | ce22530 | One writer for users, reports and options (`Services/JsonStore.cs`): temp file in the same folder, flushed to disk, swapped in with `File.Replace` keeping `.bak`; a dated copy per day in `backup\` (14 kept); refused with a message when the disk has no room; retried when the file is locked for a moment. Loading moved out of the static constructors. Tests: `DataFileTests` (no real kill/power-cut test in the suite: a half-written temp file next to the data file is simulated). |
-| R4-H1 | "No, don't save" keeps moved and resized circles | fixed | (this) | The editor works on a deep copy of the report (circles, adjustments, image list, metadata) and copies it back only on Save; "No" reloads the last saved state. Tests: `EditorStateTests`. |
-| H3 | "No, don't save" doesn't discard (brightness, added images) | fixed | (this) | Same fix as R4-H1: brightness/contrast of saved adjustments and images added with Add Images no longer leak; an unsaved Add Images copy goes to the Recycle Bin on "No". |
-| H6 | Undo clears the "unsaved changes" flag | fixed | (this) | "Unsaved changes" is computed by comparing the editor's content with the last save, after every change, undo and redo: undoing back to the saved state is clean, undoing one of several changes stays dirty. |
-| R4-H3 | DICOM pictures left out of every JPG export | pending | | |
-| D2 | Render + draw + write JPG block copied three times | pending | | |
-| R4-L4 | Export file names collide; writer doesn't truncate | pending | | |
+| R4-H1 | "No, don't save" keeps moved and resized circles | fixed | fb155af | The editor works on a deep copy of the report (circles, adjustments, image list, metadata) and copies it back only on Save; "No" reloads the last saved state. Tests: `EditorStateTests`. |
+| H3 | "No, don't save" doesn't discard (brightness, added images) | fixed | fb155af | Same fix as R4-H1: brightness/contrast of saved adjustments and images added with Add Images no longer leak; an unsaved Add Images copy goes to the Recycle Bin on "No". |
+| H6 | Undo clears the "unsaved changes" flag | fixed | fb155af | "Unsaved changes" is computed by comparing the editor's content with the last save, after every change, undo and redo: undoing back to the saved state is clean, undoing one of several changes stays dirty. |
+| R4-H3 | DICOM pictures left out of every JPG export | fixed | (this) | One loader for every export (`PictureRenderer.Load`, the same fo-dicom → SKBitmap path as the editor), so DICOM pictures are exported as JPEG by Save, Export Selected and single export. Tests: `ExportTests` (on sample DICOMs). |
+| D2 | Render + draw + write JPG block copied three times | fixed | (this) | `PictureRenderer` (load, colour filter, compose + JPEG) and `ReportExporter` (names, per-picture export, report folder) replace the three copies. |
+| R4-L4 | Export file names collide; writer doesn't truncate | fixed | (this) | Unique names per export (`L7_dcm.jpg`/`L7_jpg.jpg` when two pictures share a name); every file written to a temp name and moved over the target (no tail of an older, longer file). |
 | R4-H4 / H4 | Switching pictures quickly shows the wrong picture | pending | | |
 | R4-H2 | Detector warnings and the CPU-fallback note don't reach the inspector | pending | | |
 | R4-M9 | One odd picture moves the detector to the CPU for the session | pending | | |
 | R4-M4 | Long detection: no progress, no cancel, blocks every picture, result can be lost | pending | | |
-| R2-H1 | `ProjectName` used as a folder name unchecked (`..`) | pending | | |
-| R2-H2 | Reports share one export folder | pending | | |
+| R2-H1 | `ProjectName` used as a folder name unchecked (`..`) | fixed | (this) | Export folders are named `<safe name> [<first 8 of ReportId>]` (invalid characters, trailing dots, "."/".." removed; 60 characters max) and checked to be inside the exports folder; the app no longer deletes whole folders. |
+| R2-H2 | Reports share one export folder | fixed | (this) | One export folder per report (ReportId in the name). The app deletes only files it wrote (manifest); the user's own files in the folder are kept. |
 | H5 | A corrupt or empty data file crashes the app; options silently reset | partly | ce22530 | Never crashes on a damaged, empty, wrong-shape, locked or read-only file: the backup is loaded, the damaged file is kept as `*.corrupt-<time>`, the user is told; options are never reset over a damaged file; a failed save shows a message and keeps the data in memory. Users are checked (nameless entries dropped, [Deleted User] never admin, always one real admin). Rest: start-up retry is a restart (the services are lazy and re-loadable). |
 | H8 | Plain-text passwords, built-in default accounts | pending | | |
 | R2-H3 | Any assignee can rewrite Inspector/Verifier | pending | | |
@@ -39,7 +39,7 @@ Product decisions taken while fixing are listed at the end.
 | R4-M7 | Wrong model file or bad settings: nonsense alarms, no warning | pending | | |
 | R4-M8 | ~4 GB (GPU) / ~9 GB (CPU) process memory | pending | | |
 | R4-L1 | Model and settings faults show raw technical messages | pending | | |
-| R4-L2 | Single export says "exported successfully" when it wrote nothing | pending | | |
+| R4-L2 | Single export says "exported successfully" when it wrote nothing | fixed | (this) | Single export says success only when the file was written; otherwise it names the picture and the reason. |
 | R4-L3 | Compressed DICOM can't be opened; codec package not registered | pending | | |
 | R4-L5 | ONNX `SessionOptions` never disposed | pending | | |
 
@@ -51,28 +51,28 @@ Product decisions taken while fixing are listed at the end.
 | C3 | Add Images crashes on a shared sort key | Fixed | was fixed | | |
 | M14 | Data location depends on the working directory / program folder | Still present | pending | | |
 | R3-H1 | Photos stored by absolute path in the program folder | Still present | pending | | |
-| H7 | One undecodable image makes Save crash | Changed | pending | | |
+| H7 | One undecodable image makes Save crash | Changed | fixed | (this) | An undecodable picture is skipped and listed with the reason in the one completion message; the others are exported. |
 | H1 | Combined report groups by type | Fixed (main trigger) | pending | | residual: two (R) reports, first wins |
 | H2 | Combined report never works with default side names | Fixed for new installs | pending | | residual: old `Left`/`Right` options |
 | M15 | No global exception handling and no logging | Still present | pending | | |
-| M10 | Closing with unsaved changes asks twice | Still present | fixed | (this) | After "No" the editor is back to the saved state, so it is not dirty and a second close doesn't ask. |
-| M3 | UI selection state saved and changes export colours | Still present | partly | (this) | Selection is no longer saved (`[JsonIgnore]`), so it can't change the saved data. Export colours: with D2. |
+| M10 | Closing with unsaved changes asks twice | Still present | fixed | fb155af | After "No" the editor is back to the saved state, so it is not dirty and a second close doesn't ask. |
+| M3 | UI selection state saved and changes export colours | Still present | fixed | fb155af, (this) | Selection not saved; exports draw circles in the author's colour (the selected one too). Test: `M3_ExportedColour_IsTheAuthorColour_EvenWhenSelected`. |
 | M17 | Vulnerable / unused NuGet packages | Worse | pending | | |
 | R2-M5 | Partially valid JSON loads and crashes later | Still present | fixed | ce22530 | `ReportService.Normalize`: null records, lists and dictionaries repaired, missing names rebuilt, repairs listed to the user. Users checked in `UserService.Reload`. |
 | M16 | Concurrent use or locked files: last writer wins | Still present | pending | | |
 | R2-M6 | Two reports with the same ReportId | Still present | fixed | ce22530 | Duplicate ReportIds get new IDs at load (user told); `UpdateReport` finds the report by reference first; `AddReport` never adds a second report with the same ID. |
-| M7 | Editor rewrites the project name in another format | Still present | fixed | (this) | One name format, `InspectionReportModel.BuildProjectName` ("Type * Tail (Side)", Report Entry's), used by the editor too. |
+| M7 | Editor rewrites the project name in another format | Still present | fixed | fb155af | One name format, `InspectionReportModel.BuildProjectName` ("Type * Tail (Side)", Report Entry's), used by the editor too. |
 | R2-M7 | EXIF orientation ignored | Still present | pending | | |
 | R2-M8 | Large photos: memory and UI-thread cost | Worse | pending | | |
-| R3-M1 | Crash or full disk during export leaves a partial export | Still present | pending | | |
-| R2-M2 | Delete Image during an export crashes the export | Still present | partly | (this) | Save exports from its own snapshot of the report, so Delete Image during an export can't modify the list being exported; a second Save while one runs is ignored. Test: with D2. |
-| M8 | Export overwrites same-name files, mislabels formats | Partly fixed | pending | | |
-| R2-M1 | Exported image held open crashes Save | Changed | pending | | |
+| R3-M1 | Crash or full disk during export leaves a partial export | Still present | fixed | (this) | The report export is written into a new temp folder with a manifest, then swapped in; the previous export is kept until the new one is complete; if the folder is in use the files are replaced one by one, each atomically. |
+| R2-M2 | Delete Image during an export crashes the export | Still present | fixed | fb155af, (this) | Save exports from its own snapshot (new objects), so Delete Image during an export can't change it; a second Save while one runs is ignored. Test: `R2M2_DeleteImageDuringSave_DoesNotCrash`. |
+| M8 | Export overwrites same-name files, mislabels formats | Partly fixed | fixed | (this) | Same as R4-L4. |
+| R2-M1 | Exported image held open crashes Save | Changed | fixed | (this) | A JPEG held open by another program is listed ("open in another program; the previous export of it is still there"), the rest is exported. |
 | M13 | Excel → PDF flow weak points, no PDF without Excel | Still present | pending | | |
 | M12 | Excel status mapping duplicated; header fields never filled | Still present | pending | | |
 | M1 | Circle radius wrong on non-square images | Still present | pending | | |
 | M11 | "Zoom out" makes large images bigger | Still present | pending | | |
-| R2-M3 | Delete Image silently saves every other pending edit | Still present | fixed | (this) | Delete Image no longer saves the report: it removes the image from the working copy (unsaved change); the app's copy goes to the Recycle Bin when the report is saved; "No" brings the image back. |
+| R2-M3 | Delete Image silently saves every other pending edit | Still present | fixed | fb155af | Delete Image no longer saves the report: it removes the image from the working copy (unsaved change); the app's copy goes to the Recycle Bin when the report is saved; "No" brings the image back. |
 | M18 | Problems in the AI analysis flow | Changed | pending | | see R4-H2, R4-M1, R4-M4 |
 | M2 | Hit-testing uses mixed units | Worse | pending | | see R4-M3 |
 | M5 | New images default to "serviceable" | Still present | pending | | |
@@ -92,9 +92,9 @@ Product decisions taken while fixing are listed at the end.
 | L5 | Admin input validation | Still present | pending | | |
 | L9 | Role checks case-sensitive | Still present | pending | | |
 | R3-L3 | Exported images lose colour profile and capture time | Still present | pending | | |
-| R2-L7 | Misleading export error for long names | Still present | pending | | |
-| L8 | "Save complete" box asks a question | Still present | pending | | |
-| L3 | Rotation not saved but marks dirty | Still present | fixed | (this) | Rotation is a view setting: no longer an unsaved change (it is still not saved, as before). |
+| R2-L7 | Misleading export error for long names | Still present | partly | (this) | Folder names are capped at 60 characters and errors say "the file or folder name is too long". Option length is not limited when an option is added. |
+| L8 | "Save complete" box asks a question | Still present | fixed | (this) | The completion box says what was saved and exported where ("2 of 3 picture(s) exported ... Folder: ...") and lists what was not, with reasons. |
+| L3 | Rotation not saved but marks dirty | Still present | fixed | fb155af | Rotation is a view setting: no longer an unsaved change (it is still not saved, as before). |
 | L4 | Native handle churn, undisposed editors | Worse | pending | | |
 | R2-L1 | Ghost selection after Undo destroys Redo | Still present | pending | | |
 | R2-L4 | Report creator opened as Inspector | Still present | pending | | |
@@ -118,14 +118,14 @@ Product decisions taken while fixing are listed at the end.
 | ID | Clone | Status | Commit | Notes |
 |---|---|---|---|---|
 | D1 | Excel cell map and Excel → PDF flow, twice | pending | | |
-| D2 | Render + circles + JPG, three times | pending | | |
+| D2 | Render + circles + JPG, three times | fixed | (this) | `PictureRenderer` (load, colour filter, compose + JPEG) and `ReportExporter` (names, per-picture export, report folder) replace the three copies. |
 | D3 | Six unused converters | pending | | |
 | D4 | Two `ImageItemModel` classes | pending | | |
 | D5 | Add/Remove per option list | pending | | |
 | D6 | Same property-setter body | pending | | |
 | D7 | Image sort order twice | pending | | |
 | D8 | Loading options into combo boxes | pending | | |
-| — | `.dcm`/`.dicom` test in 12 places | pending | | |
+| — | `.dcm`/`.dicom` test in 12 places | pending |  | `PictureRenderer.IsDicom` is the app's one copy (the editor's 10 copies removed with D2); the detector keeps its own `FodPicture.IsDicomPath`. Converter: with R4-M5. |
 
 ## Code quality (section 5)
 

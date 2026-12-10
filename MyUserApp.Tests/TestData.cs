@@ -8,7 +8,10 @@ namespace MyUserApp.Tests
     {
         /// <summary>Copies of the FOD sample DICOMs (FOD_SAMPLES); tests that need them are skipped without.</summary>
         public static string Samples => Environment.GetEnvironmentVariable("FOD_SAMPLES") ?? "";
-        public static bool HaveSamples => Directory.Exists(Samples) && File.Exists(Path.Combine(Samples, "7L.dcm"));
+        public static bool HaveSamples => Directory.Exists(Samples) && File.Exists(Path.Combine(Samples, PlainSample)) && File.Exists(Path.Combine(Samples, CirclesSample));
+
+        /// <summary>A sample without stored circles, and one with the inspectors' circles in its annotation layer.</summary>
+        public const string PlainSample = "7L_212_atf.dcm", CirclesSample = "7L_test.dcm";
 
         public static InspectionReportModel Report(string type, string tail, string side, string inspector, string verifier, params string[] images) => new()
         {

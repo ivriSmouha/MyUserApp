@@ -292,129 +292,26 @@ namespace MyUserApp.ViewModels
             // מנקה פוקוס כדי שה-CheckBox האחרון שעליו לחצת יעדכן את הערך שלו מיד
             Keyboard.ClearFocus();
 
-            // בדיקה מדויקת של כל התמונות ברשימה והסטטוס שלהן
-            foreach (var thumb in ImageThumbnails)
-            {
-                System.Diagnostics.Debug.WriteLine($"File: {Path.GetFileName(thumb.FilePath)} -> IsSelectedForExport = {thumb.IsSelectedForExport}");
-            }
-
             // סינון רק של התמונות שסומנו ב-V
-            var selectedImagesToExport = ImageThumbnails.Where(img => img.IsSelectedForExport).ToList();
-
-            if (!selectedImagesToExport.Any())
+            var selected = ImageThumbnails.Where(img => img.IsSelectedForExport).Select(img => img.FilePath).ToList();
+            if (!selected.Any())
             {
                 MessageBox.Show("לא נבחרו תמונות לייצוא. אנא סמני לפחות תמונה אחת עם V.", "שגיאה", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
 
             // בחירת תיקיית יעד
-            var folderDialog = new Microsoft.Win32.OpenFolderDialog
-            {
-                Title = "בחר תיקייה לשמירת התמונות המסומנות"
-            };
-
-            if (folderDialog.ShowDialog() != true)
-                return;
-
+            var folderDialog = new Microsoft.Win32.OpenFolderDialog { Title = "בחר תיקייה לשמירת התמונות המסומנות" };
+            if (folderDialog.ShowDialog() != true) return;
             string outputDirectory = folderDialog.FolderName;
-            var circlesSnapshot = SnapshotAnnotations(selectedImagesToExport.Select(i => i.FilePath));
 
-            try
-            {
-                await Task.Run(() =>
-                {
-                    foreach (var item in selectedImagesToExport)
-                    {
-                        string imagePath = item.FilePath;
-                        if (!File.Exists(imagePath)) continue;
-
-                        _sessionAdjustments.TryGetValue(imagePath, out var adjustments);
-
-                        SKBitmap originalBitmap = null;
-                        string ext = Path.GetExtension(imagePath).ToLower();
-
-                        // DICOM pictures: also a .dcm with the circles embedded (0033,1070)
-                        if (ext == ".dcm" || ext == ".dicom")
-                        {
-                            SaveDicomWithCircles(imagePath,
-                                Path.Combine(outputDirectory, Path.GetFileNameWithoutExtension(imagePath) + ".dcm"),
-                                circlesSnapshot[imagePath]);
-                        }
-
-                        // טעינת תמונה (תמיכה רגילה או DICOM)
-                        if (ext == ".dcm" || ext == ".dicom")
-                        {
-                            var file = DicomFile.Open(imagePath);
-                            var dicomImage = new DicomImage(file.Dataset);
-
-                            using (var renderedImage = dicomImage.RenderImage())
-                            using (var bitmap = renderedImage.As<System.Drawing.Bitmap>())
-                            using (var stream = new MemoryStream())
-                            {
-                                bitmap.Save(stream, System.Drawing.Imaging.ImageFormat.Png);
-                                stream.Position = 0;
-                                originalBitmap = SKBitmap.Decode(stream);
-                            }
-                        }
-                        else
-                        {
-                            using (var tempStream = new MemoryStream(File.ReadAllBytes(imagePath)))
-                            {
-                                originalBitmap = SKBitmap.Decode(tempStream);
-                            }
-                        }
-
-                        if (originalBitmap == null) continue;
-
-                        using (originalBitmap)
-                        using (var exportSurface = SKSurface.Create(new SKImageInfo(originalBitmap.Width, originalBitmap.Height)))
-                        {
-                            var canvas = exportSurface.Canvas;
-
-                            using (var bitmapPaint = new SKPaint { ColorFilter = CreateColorFilter(adjustments?.Brightness ?? 0f, adjustments?.Contrast ?? 1f) })
-                            {
-                                canvas.DrawBitmap(originalBitmap, 0, 0, bitmapPaint);
-                            }
-
-                            // ציור האנוטציות במידת وجودן
-                            if (_sessionAnnotations.TryGetValue(imagePath, out var annotationsForThisImage))
-                            {
-                                using (var paint = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 4 })
-                                {
-                                    foreach (var annotation in annotationsForThisImage)
-                                    {
-                                        paint.Color = GetAnnotationSKColor(annotation);
-                                        canvas.DrawOval(
-                                            (float)(annotation.CenterX * originalBitmap.Width),
-                                            (float)(annotation.CenterY * originalBitmap.Height),
-                                            (float)(annotation.Radius * originalBitmap.Width),
-                                            (float)(annotation.Radius * originalBitmap.Width),
-                                            paint
-                                        );
-                                    }
-                                }
-                            }
-
-                            // שמירה אוטומטית של התמונה כ-JPG בתיקייה שנבחרה
-                            string outputFileName = Path.ChangeExtension(Path.GetFileName(imagePath), ".jpg");
-                            string outputFilePath = Path.Combine(outputDirectory, outputFileName);
-
-                            using (var image = exportSurface.Snapshot())
-                            using (var data = image.Encode(SKEncodedImageFormat.Jpeg, 95))
-                            using (var stream = File.OpenWrite(outputFilePath))
-                            {
-                                data.SaveTo(stream);
-                            }
-                        }
-                    }
-                });
-
-                MessageBox.Show($"כל {selectedImagesToExport.Count} התמונות המסומנות יוצאו בהצלחה לתיקייה:\n{outputDirectory}", "ייצוא הושלם", MessageBoxButton.OK, MessageBoxImage.Information);
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"שגיאה במהלך הייצוא המרוכז: {ex.Message}", "שגיאה", MessageBoxButton.OK, MessageBoxImage.Error);
-            }
+            // what is on screen now, copied before the worker starts (edits during the export can't change it)
+            var snapshot = BuildSnapshot();
+            var outcome = new ExportOutcome { Folder = outputDirectory };
+            await Task.Run(() => ReportExporter.ExportPictures(selected, snapshot.AnnotationsByImage, snapshot.AdjustmentsByImage,
+                                                              outputDirectory, withDicom: true, outcome));
+            MessageBox.Show(outcome.Message("ייצוא הושלם / Export finished"), "ייצוא הושלם", MessageBoxButton.OK,
+                            outcome.Failures.Count == 0 ? MessageBoxImage.Information : MessageBoxImage.Warning);
         }
 
         /// <summary>
@@ -665,144 +562,20 @@ namespace MyUserApp.ViewModels
             }
         }
 
-        /// <summary>Exports every picture of a saved snapshot (its own copies, so edits during the export can't break it).</summary>
-        private async Task ExportReportAsync(InspectionReportModel _report)
+        /// <summary>
+        /// Exports every picture of a saved snapshot into the report's own export folder (R2-H1, R2-H2, R3-M1) and says
+        /// what was exported where, and what was not and why (L8, H7, R2-M1).
+        /// </summary>
+        private async Task ExportReportAsync(InspectionReportModel snapshot)
         {
-            var _sessionAnnotations = _report.AnnotationsByImage.ToDictionary(e => e.Key, e => new ObservableCollection<AnnotationModel>(e.Value));
-            var _sessionAdjustments = _report.AdjustmentsByImage;
-            // בדיקה אם יש תמונות לייצוא
-            if (!_report.ImagePaths.Any())
+            if (!snapshot.ImagePaths.Any())
             {
-                MessageBox.Show("Report data saved. No images to export.", "Save Complete");
+                MessageBox.Show("הדוח נשמר. אין תמונות לייצוא.\nReport saved. No images to export.", "Save Complete");
                 return;
             }
-
-            // הכנת תיקיית הייצוא
-            string sanitizedProjectName = string.Join("_", _report.ProjectName.Split(Path.GetInvalidFileNameChars()));
-            string outputDirectory = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Exported Reports", sanitizedProjectName);
-
-            try
-            {
-                DeleteExistingExportFolder();
-                Directory.CreateDirectory(outputDirectory);
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"Could not clean the output directory. It may be open or in use.\n\nError: {ex.Message}", "Export Error", MessageBoxButton.OK, MessageBoxImage.Error);
-                return;
-            }
-
-            // ייצוא התמונות עם הציורים (Annotations) וההתאמות (Adjustments)
-            // DICOM pictures are also saved as .dcm with every circle in the annotation layer (0033,1070)
-            var circlesSnapshot = _report.ImagePaths.ToDictionary(p => p, p => _sessionAnnotations.TryGetValue(p, out var l) ? l.ToList() : new List<AnnotationModel>());
-            var dicomProblems = new List<string>();
-            await Task.Run(() =>
-            {
-                foreach (var imagePath in _report.ImagePaths)
-                {
-                    if (!File.Exists(imagePath)) continue;
-
-                    _sessionAdjustments.TryGetValue(imagePath, out var adjustments);
-
-                    SKBitmap originalBitmap = null;
-                    string ext = Path.GetExtension(imagePath).ToLower();
-
-                    if (ext == ".dcm" || ext == ".dicom")
-                    {
-                        try
-                        {
-                            string dcmOut = Path.Combine(outputDirectory, Path.GetFileNameWithoutExtension(imagePath) + ".dcm");
-                            string warn = SaveDicomWithCircles(imagePath, dcmOut, circlesSnapshot[imagePath]);
-                            if (warn != null) lock (dicomProblems) dicomProblems.Add($"{Path.GetFileName(imagePath)}: {warn}");
-                        }
-                        catch (Exception ex)
-                        {
-                            lock (dicomProblems) dicomProblems.Add($"{Path.GetFileName(imagePath)}: {ex.Message}");
-                        }
-                    }
-
-                    try
-                    {
-                        // אם מדובר בקובץ DICOM – טוענים בעזרת fo-dicom
-                        if (ext == ".dcm" || ext == ".dicom")
-                        {
-                            var file = DicomFile.Open(imagePath);
-                            var dicomImage = new DicomImage(file.Dataset);
-
-                            using (var renderedImage = dicomImage.RenderImage())
-                            using (var bitmap = renderedImage.As<System.Drawing.Bitmap>())
-                            using (var stream = new MemoryStream())
-                            {
-                                bitmap.Save(stream, System.Drawing.Imaging.ImageFormat.Png);
-                                stream.Position = 0;
-                                originalBitmap = SKBitmap.Decode(stream);
-                            }
-                        }
-                        else // עבור תמונות רגילות (JPG, PNG וכו')
-                        {
-                            using (var tempStream = new MemoryStream(File.ReadAllBytes(imagePath)))
-                            {
-                                originalBitmap = SKBitmap.Decode(tempStream);
-                            }
-                        }
-
-                        if (originalBitmap == null) continue;
-
-                        using (originalBitmap)
-                        using (var exportSurface = SKSurface.Create(new SKImageInfo(originalBitmap.Width, originalBitmap.Height)))
-                        {
-                            var canvas = exportSurface.Canvas;
-
-                            using (var bitmapPaint = new SKPaint { ColorFilter = CreateColorFilter(adjustments?.Brightness ?? 0f, adjustments?.Contrast ?? 1f) })
-                            {
-                                canvas.DrawBitmap(originalBitmap, 0, 0, bitmapPaint);
-                            }
-
-                            // ציור האנוטציות על התמונה המיוצאת
-                            if (_sessionAnnotations.TryGetValue(imagePath, out var annotationsForThisImage))
-                            {
-                                using (var paint = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 4 })
-                                {
-                                    foreach (var annotation in annotationsForThisImage)
-                                    {
-                                        paint.Color = GetAnnotationSKColor(annotation);
-                                        canvas.DrawOval(
-                                            (float)(annotation.CenterX * originalBitmap.Width),
-                                            (float)(annotation.CenterY * originalBitmap.Height),
-                                            (float)(annotation.Radius * originalBitmap.Width),
-                                            (float)(annotation.Radius * originalBitmap.Width),
-                                            paint
-                                        );
-                                    }
-                                }
-                            }
-
-                            // שמירת הקובץ המיוצא כתמונת JPEG
-                            string outputFileName = Path.ChangeExtension(Path.GetFileName(imagePath), ".jpg");
-                            string outputFilePath = Path.Combine(outputDirectory, outputFileName);
-                            using (var image = exportSurface.Snapshot())
-                            using (var data = image.Encode(SKEncodedImageFormat.Jpeg, 95))
-                            using (var stream = File.OpenWrite(outputFilePath))
-                            {
-                                data.SaveTo(stream);
-                            }
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        // טיפול בלוג/שגיאות במידה ותמונה ספציפית נכשלה בייצוא
-                        System.Diagnostics.Debug.WriteLine($"Export failed for {imagePath}: {ex.Message}");
-                    }
-                }
-            });
-
-            if (dicomProblems.Any())
-            {
-                MessageBox.Show("DICOM files with circles could not be saved for:\n" + string.Join("\n", dicomProblems),
-                                "DICOM Export", MessageBoxButton.OK, MessageBoxImage.Warning);
-            }
-            MessageBox.Show($"? תרצה לשמור את כל {_report.ImagePaths.Count} תמונות בפרויקט ");
-           // MessageBox.Show($"Report saved and all {_report.ImagePaths.Count} images exported to:\n{outputDirectory}", "Export Complete");
+            var outcome = await Task.Run(() => ReportExporter.ExportReport(snapshot));
+            MessageBox.Show(outcome.Message("הדוח נשמר / Report saved"), "Save Complete", MessageBoxButton.OK,
+                            outcome.Fatal == null && outcome.Failures.Count == 0 ? MessageBoxImage.Information : MessageBoxImage.Warning);
         }
 
         // מילון המיקומים )
@@ -926,14 +699,23 @@ namespace MyUserApp.ViewModels
 
         private async void ExportSingleImage(object obj)
         {
-            var item = obj as ImageItemModel ?? SelectedImage;
+            try { await ExportSingleImageAsync(obj as ImageItemModel ?? SelectedImage); }
+            catch (Exception ex)     // async void: nothing may escape
+            {
+                AppLog.Error("Single-image export failed", ex);
+                MessageBox.Show($"שגיאה בייצוא התמונה: {ReportExporter.Plain(ex)}", "שגיאה", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        private async Task ExportSingleImageAsync(ImageItemModel item)
+        {
             if (item == null || string.IsNullOrEmpty(item.FilePath) || !File.Exists(item.FilePath))
             {
                 MessageBox.Show("הקובץ לא נמצא.", "שגיאה", MessageBoxButton.OK, MessageBoxImage.Error);
                 return;
             }
 
-            bool isDicom = IsDicomFile(item.FilePath);
+            bool isDicom = PictureRenderer.IsDicom(item.FilePath);
             var saveFileDialog = new SaveFileDialog
             {
                 Filter = isDicom
@@ -942,17 +724,18 @@ namespace MyUserApp.ViewModels
                 DefaultExt = ".jpg",
                 FileName = Path.GetFileNameWithoutExtension(item.FilePath) + ".jpg"
             };
-
-            if (saveFileDialog.ShowDialog() != true)
-                return;
+            if (saveFileDialog.ShowDialog() != true) return;
 
             string destinationPath = saveFileDialog.FileName;
             string imagePath = item.FilePath;
+            var snapshot = BuildSnapshot();
+            snapshot.AnnotationsByImage.TryGetValue(imagePath, out var circles);
+            circles ??= new List<AnnotationModel>();
+            snapshot.AdjustmentsByImage.TryGetValue(imagePath, out var adjustments);
 
             // DICOM: the original picture with every circle in its annotation layer (0033,1070)
             if (isDicom && string.Equals(Path.GetExtension(destinationPath), ".dcm", StringComparison.OrdinalIgnoreCase))
             {
-                var circles = SnapshotAnnotations(new[] { imagePath })[imagePath];
                 try
                 {
                     string warn = await Task.Run(() => SaveDicomWithCircles(imagePath, destinationPath, circles));
@@ -961,92 +744,33 @@ namespace MyUserApp.ViewModels
                 }
                 catch (Exception ex)
                 {
-                    MessageBox.Show($"שגיאה בשמירת ה-DICOM: {ex.Message}", "שגיאה", MessageBoxButton.OK, MessageBoxImage.Error);
+                    AppLog.Error($"DICOM export of {imagePath} failed", ex);
+                    MessageBox.Show($"שגיאה בשמירת ה-DICOM: {ReportExporter.Plain(ex)}", "שגיאה", MessageBoxButton.OK, MessageBoxImage.Error);
                 }
                 return;
             }
 
-            try
+            // R4-L2: success only when the file was really written
+            string failure = await Task.Run(() =>
             {
-                await Task.Run(() =>
+                try
                 {
-                    _sessionAdjustments.TryGetValue(imagePath, out var adjustments);
-
-                    SKBitmap originalBitmap = null;
-                    string ext = Path.GetExtension(imagePath).ToLower();
-
-                    // 1. טעינת התמונה (תמיכה ב-DICOM ותמונות רגילות)
-                    if (ext == ".dcm" || ext == ".dicom")
-                    {
-                        var file = DicomFile.Open(imagePath);
-                        var dicomImage = new DicomImage(file.Dataset);
-
-                        using (var renderedImage = dicomImage.RenderImage())
-                        using (var bitmap = renderedImage.As<System.Drawing.Bitmap>())
-                        using (var stream = new MemoryStream())
-                        {
-                            bitmap.Save(stream, System.Drawing.Imaging.ImageFormat.Png);
-                            stream.Position = 0;
-                            originalBitmap = SKBitmap.Decode(stream);
-                        }
-                    }
-                    else
-                    {
-                        using (var tempStream = new MemoryStream(File.ReadAllBytes(imagePath)))
-                        {
-                            originalBitmap = SKBitmap.Decode(tempStream);
-                        }
-                    }
-
-                    if (originalBitmap == null) return;
-
-                    // 2. יצירת פני השטח לציור התמונה יחד עם האנוטציות
-                    using (originalBitmap)
-                    using (var exportSurface = SKSurface.Create(new SKImageInfo(originalBitmap.Width, originalBitmap.Height)))
-                    {
-                        var canvas = exportSurface.Canvas;
-
-                        // החלת בהירות וניגודיות
-                        using (var bitmapPaint = new SKPaint { ColorFilter = CreateColorFilter(adjustments?.Brightness ?? 0f, adjustments?.Contrast ?? 1f) })
-                        {
-                            canvas.DrawBitmap(originalBitmap, 0, 0, bitmapPaint);
-                        }
-
-                        // 3. ציור העיגולים (Annotations) על גבי התמונה
-                        if (_sessionAnnotations.TryGetValue(imagePath, out var annotationsForThisImage))
-                        {
-                            using (var paint = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 4 })
-                            {
-                                foreach (var annotation in annotationsForThisImage)
-                                {
-                                    paint.Color = GetAnnotationSKColor(annotation);
-                                    canvas.DrawOval(
-                                        (float)(annotation.CenterX * originalBitmap.Width),
-                                        (float)(annotation.CenterY * originalBitmap.Height),
-                                        (float)(annotation.Radius * originalBitmap.Width),
-                                        (float)(annotation.Radius * originalBitmap.Width),
-                                        paint
-                                    );
-                                }
-                            }
-                        }
-
-                        // 4. שמירה סופית כקובץ JPEG באיכות גבוהה
-                        using (var image = exportSurface.Snapshot())
-                        using (var data = image.Encode(SKEncodedImageFormat.Jpeg, 95))
-                        using (var stream = File.OpenWrite(destinationPath))
-                        {
-                            data.SaveTo(stream);
-                        }
-                    }
-                });
-
+                    using var bmp = PictureRenderer.Load(imagePath);
+                    using var jpeg = PictureRenderer.ComposeJpeg(bmp, circles, adjustments);
+                    PictureRenderer.WriteFileAtomic(destinationPath, jpeg.AsSpan());
+                    return null;
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Error($"JPEG export of {imagePath} failed", ex);
+                    return ReportExporter.Plain(ex);
+                }
+            });
+            if (failure == null && File.Exists(destinationPath))
                 MessageBox.Show("התמונה עם הסימונים יוצאה בהצלחה ל-JPEG!", "הצלחה", MessageBoxButton.OK, MessageBoxImage.Information);
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"שגיאה בייצוא התמונה: {ex.Message}", "שגיאה", MessageBoxButton.OK, MessageBoxImage.Error);
-            }
+            else
+                MessageBox.Show($"התמונה לא יוצאה / The picture was not exported:\n{Path.GetFileName(imagePath)}: {failure ?? "no file was written"}",
+                                "שגיאה", MessageBoxButton.OK, MessageBoxImage.Error);
         }
 
         /// <summary>
@@ -1125,7 +849,8 @@ namespace MyUserApp.ViewModels
             canvas.RotateDegrees(_rotationDegrees);
             canvas.Scale(_zoomScale);
 
-            using (var bitmapPaint = new SKPaint { ColorFilter = CreateColorFilter(BrightnessValue, ContrastValue) })
+            using (var filter = PictureRenderer.CreateColorFilter(BrightnessValue, ContrastValue))
+            using (var bitmapPaint = new SKPaint { ColorFilter = filter })
             {
                 canvas.DrawBitmap(_currentBitmap, -_currentBitmap.Width / 2f, -_currentBitmap.Height / 2f, bitmapPaint);
             }
@@ -1347,26 +1072,6 @@ namespace MyUserApp.ViewModels
         /// <summary>Called after every change: "unsaved changes" is recomputed by comparing with the last save.</summary>
         private void SetDirty() => RefreshDirty();
 
-        /// <summary>
-        /// Creates an SKColorFilter to apply brightness and contrast adjustments.
-        /// </summary>
-        private SKColorFilter CreateColorFilter(float brightness, float contrast)
-        {
-            if (brightness == 0f && contrast == 1f) return null;
-
-            float b = brightness;
-            var brightnessMatrix = new float[] { 1, 0, 0, 0, b, 0, 1, 0, 0, b, 0, 0, 1, 0, b, 0, 0, 0, 1, 0 };
-
-            float c = contrast;
-            float t = (1f - c) / 2f;
-            var contrastMatrix = new float[] { c, 0, 0, 0, t, 0, c, 0, 0, t, 0, 0, c, 0, t, 0, 0, 0, 1, 0 };
-
-            return SKColorFilter.CreateCompose(
-                SKColorFilter.CreateColorMatrix(brightnessMatrix),
-                SKColorFilter.CreateColorMatrix(contrastMatrix)
-            );
-        }
-
         private static readonly List<string> CustomOrder = new List<string>
         {
             "7", "8", "9", "10", "11", "11A", "12", "12A", "13", "14", "15", "16",
@@ -1557,45 +1262,6 @@ namespace MyUserApp.ViewModels
         }
 
         /// <summary>
-        /// Deletes the old export folder to ensure a clean export.
-        /// </summary>
-        private void DeleteExistingExportFolder()
-        {
-            try
-            {
-                string sanitizedProjectName = string.Join("_", _report.ProjectName.Split(Path.GetInvalidFileNameChars()));
-                string outputDirectory = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Exported Reports", sanitizedProjectName);
-                if (Directory.Exists(outputDirectory))
-                {
-                    Directory.Delete(outputDirectory, true);
-                }
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"Could not delete old export folder: {ex.Message}");
-            }
-        }
-
-        /// <summary>
-        /// Gets or creates the dedicated folder for storing this report's images.
-        /// </summary>
-        private string GetOrCreateReportImageFolder()
-        {
-            string folderPath;
-            if (_report.ImagePaths.Any())
-            {
-                folderPath = Path.GetDirectoryName(_report.ImagePaths.First());
-            }
-            else
-            {
-                string reportImagesRoot = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ReportImages");
-                folderPath = Path.Combine(reportImagesRoot, _report.ReportId.ToString());
-            }
-            Directory.CreateDirectory(folderPath);
-            return folderPath;
-        }
-
-        /// <summary>
         /// Resets the view to fit the image within the canvas.
         /// </summary>
         private void FitImageToView()
@@ -1757,15 +1423,6 @@ namespace MyUserApp.ViewModels
             };
         }
 
-        /// <summary>Copy (on the UI thread) of the circles of each image, for writing files on a worker thread.</summary>
-        private Dictionary<string, List<AnnotationModel>> SnapshotAnnotations(IEnumerable<string> imagePaths)
-        {
-            var snapshot = new Dictionary<string, List<AnnotationModel>>();
-            foreach (var p in imagePaths)
-                snapshot[p] = _sessionAnnotations.TryGetValue(p, out var list) ? list.ToList() : new List<AnnotationModel>();
-            return snapshot;
-        }
-
         /// <summary>
         /// Writes a copy of a DICOM picture with the circles (all authors) added to its Carestream annotation layer,
         /// tag (0033,1070), in the format of the original FOD files (y counted from the bottom). The circles already
@@ -1779,14 +1436,8 @@ namespace MyUserApp.ViewModels
 
         private SKColor GetAnnotationSKColor(AnnotationModel annotation)
         {
-            if (annotation.IsSelected) return SKColors.LimeGreen;
-            return annotation.Author switch
-            {
-                AuthorType.Inspector => SKColors.DodgerBlue,
-                AuthorType.Verifier => SKColors.Yellow,
-                AuthorType.AI => SKColors.Red,
-                _ => SKColors.White
-            };
+            if (annotation.IsSelected) return SKColors.LimeGreen;     // on screen only; exports use the author colour (M3)
+            return PictureRenderer.ColorOf(annotation.Author);
         }
 
         /// <summary>
@@ -1887,11 +1538,7 @@ namespace MyUserApp.ViewModels
             return Math.Sqrt(dx * dx + dy * dy);
         }
 
-        private static bool IsDicomFile(string path)
-        {
-            string ext = Path.GetExtension(path).ToLowerInvariant();
-            return ext == ".dcm" || ext == ".dicom";
-        }
+        private static bool IsDicomFile(string path) => PictureRenderer.IsDicom(path);
 
         /// <summary>
         /// Determines if the current user is allowed to edit a given annotation.
