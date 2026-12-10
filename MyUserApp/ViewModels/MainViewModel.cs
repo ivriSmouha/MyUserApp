@@ -1,4 +1,5 @@
 ﻿using MyUserApp.Models;
+using System.Windows;
 
 namespace MyUserApp.ViewModels
 {
@@ -54,6 +55,18 @@ namespace MyUserApp.ViewModels
         /// <param name="user">The successfully authenticated user.</param>
         private void OnLoginSucceeded(UserModel user)
         {
+            // H8: the built-in admin, a new account or a reset password must be replaced before going on
+            while (user.MustChangePassword)
+            {
+                string pw = NewPasswordPrompt("Choose a new password", user.Username);
+                if (pw == null)
+                {
+                    MessageBox.Show("A new password is needed before you can continue.\nיש לבחור סיסמה חדשה כדי להמשיך.", "New password");
+                    ShowLoginView();
+                    return;
+                }
+                if (Services.UserService.Instance.SetPassword(user, pw, mustChange: false)) break;
+            }
             _currentUser = user;
             if (user.IsAdmin)
             {
@@ -123,9 +136,17 @@ namespace MyUserApp.ViewModels
         /// <param name="username">The username to authenticate.</param>
         /// <param name="password">The password to authenticate.</param>
         /// <returns>The UserModel if authentication is successful; otherwise, null.</returns>
-        private UserModel AuthenticateUser(string username, string password)
+        private UserModel AuthenticateUser(string username, string password) =>
+            Services.UserService.Instance.Authenticate(username, password);
+
+        /// <summary>
+        /// Asks the user for a new password (title, user name) and returns it, or null when cancelled. A window by default;
+        /// replaceable for tests.
+        /// </summary>
+        internal static Func<string, string, string> NewPasswordPrompt { get; set; } = (title, username) =>
         {
-            return Services.UserService.Instance.Users.FirstOrDefault(u => u.Username == username && u.Password == password);
-        }
+            var w = new Views.ChangePasswordWindow(title, username) { Owner = Application.Current?.MainWindow };
+            return w.ShowDialog() == true ? w.NewPassword : null;
+        };
     }
 }

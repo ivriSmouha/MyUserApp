@@ -1,6 +1,7 @@
 ﻿using MyUserApp.Models;
 using MyUserApp.Services;
 using System;
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Data;
@@ -100,6 +101,17 @@ namespace MyUserApp.ViewModels
         #region Commands
         public ICommand AddUserCommand { get; }
         public ICommand DeleteUserCommand { get; }
+        public ICommand ResetPasswordCommand { get; }
+        public ICommand SaveAssignmentsCommand { get; }
+
+        /// <summary>
+        /// Report assignments (R2-H3): the editor no longer lets an assignee change Inspector/Verifier; the admin does it
+        /// here. One row per report.
+        /// </summary>
+        public ObservableCollection<AssignmentRow> Assignments { get; } = new ObservableCollection<AssignmentRow>();
+
+        /// <summary>Who can be assigned: real accounts (not the "[Deleted User]" placeholder, not administrators).</summary>
+        public ObservableCollection<string> AssignableUsers { get; } = new ObservableCollection<string>();
         public ICommand LogoutCommand { get; }
         public ICommand SwitchThemeCommand { get; }
         public ICommand AddAircraftTypeCommand { get; }
@@ -132,6 +144,9 @@ namespace MyUserApp.ViewModels
             // Initialize all commands for user and options management.
             AddUserCommand = new RelayCommand(AddNewUser, _ => CanAddNewUser());
             DeleteUserCommand = new RelayCommand(DeleteUser);
+            ResetPasswordCommand = new RelayCommand(ResetPassword, o => o is UserModel u && u.Username != UserService.DeletedUserUsername);
+            SaveAssignmentsCommand = new RelayCommand(_ => SaveAssignments());
+            LoadAssignments();
             LogoutCommand = new RelayCommand(param => OnLogoutRequested?.Invoke());
             SwitchThemeCommand = new RelayCommand(_ => ThemeService.Instance.SwitchTheme());
 
@@ -146,6 +161,50 @@ namespace MyUserApp.ViewModels
             AddTestDateCommand = new RelayCommand(AddTestDate, _ => !string.IsNullOrWhiteSpace(NewTestDate));
             DeleteTestDateCommand = new RelayCommand(DeleteTestDate);
         }
+
+        #region Assignments and passwords
+        private void LoadAssignments()
+        {
+            Assignments.Clear();
+            foreach (var r in ReportService.Instance.GetAllReports().OrderByDescending(r => r.LastModifiedDate))
+                Assignments.Add(new AssignmentRow(r));
+            AssignableUsers.Clear();
+            foreach (var u in UserService.Instance.Users.Where(u => !u.IsAdmin && u.Username != UserService.DeletedUserUsername))
+                AssignableUsers.Add(u.Username);
+        }
+
+        private void SaveAssignments()
+        {
+            var changed = Assignments.Where(a => a.IsChanged).ToList();
+            if (changed.Count == 0) { MessageBox.Show("No assignment was changed.", "Assignments"); return; }
+            int saved = 0;
+            foreach (var row in changed)
+            {
+                var r = row.Report;
+                string before = $"{r.InspectorName} / {r.VerifierName}";
+                string oldI = r.InspectorName, oldV = r.VerifierName;
+                r.InspectorName = row.Inspector;
+                r.VerifierName = row.Verifier;
+                if (ReportService.Instance.UpdateReport(r))
+                {
+                    AppLog.Info($"Assignment of \"{r.ProjectName}\" ({r.ReportId}) changed by the administrator: {before} -> {row.Inspector} / {row.Verifier}");
+                    row.AcceptChanges();
+                    saved++;
+                }
+                else { r.InspectorName = oldI; r.VerifierName = oldV; }
+            }
+            MessageBox.Show($"{saved} report assignment(s) saved.", "Assignments");
+        }
+
+        private void ResetPassword(object obj)
+        {
+            if (obj is not UserModel user) return;
+            string pw = MainViewModel.NewPasswordPrompt("Temporary password", user.Username);
+            if (pw == null) return;
+            if (UserService.Instance.SetPassword(user, pw, mustChange: true))
+                MessageBox.Show($"{user.Username} must choose a new password at the next login.", "Password reset");
+        }
+        #endregion
 
         #region User Management Methods
         /// <summary>
@@ -175,8 +234,15 @@ namespace MyUserApp.ViewModels
         /// </summary>
         private void AddNewUser(object obj)
         {
-            var newUser = new UserModel { Username = this.NewUsername, Password = this.NewPassword, IsAdmin = this.NewUserIsAdmin };
-            UserService.Instance.AddUser(newUser);
+            // H8: stored as a hash; the new user chooses their own password at the first login
+            string problem = PasswordHasher.Problem(NewPassword, NewUsername);
+            if (problem != null) { MessageBox.Show(problem, "Password"); return; }
+            var newUser = new UserModel
+            {
+                Username = this.NewUsername?.Trim(), PasswordHash = PasswordHasher.Hash(this.NewPassword),
+                MustChangePassword = true, IsAdmin = this.NewUserIsAdmin
+            };
+            if (!UserService.Instance.AddUser(newUser)) return;
             // Clear input fields after adding the user.
             NewUsername = "";
             NewPassword = "";
@@ -321,5 +387,33 @@ namespace MyUserApp.ViewModels
             }
         }
         #endregion
+    }
+
+    /// <summary>One report in the administrator's assignment list.</summary>
+    public class AssignmentRow : BaseViewModel
+    {
+        public AssignmentRow(InspectionReportModel report)
+        {
+            Report = report;
+            AcceptChanges();
+        }
+
+        public InspectionReportModel Report { get; }
+        public string ProjectName => Report.ProjectName;
+        public string TestDate => Report.TestDate;
+
+        private string _inspector, _verifier;
+        public string Inspector { get => _inspector; set { _inspector = value; OnPropertyChanged(); OnPropertyChanged(nameof(IsChanged)); OnPropertyChanged(nameof(SamePerson)); } }
+        public string Verifier { get => _verifier; set { _verifier = value; OnPropertyChanged(); OnPropertyChanged(nameof(IsChanged)); OnPropertyChanged(nameof(SamePerson)); } }
+
+        /// <summary>The same person inspects and verifies (allowed when the admin sets it; shown in the list).</summary>
+        public bool SamePerson => UserService.SameName(Inspector, Verifier);
+        public bool IsChanged => Inspector != Report.InspectorName || Verifier != Report.VerifierName;
+
+        public void AcceptChanges()
+        {
+            Inspector = Report.InspectorName;
+            Verifier = Report.VerifierName;
+        }
     }
 }

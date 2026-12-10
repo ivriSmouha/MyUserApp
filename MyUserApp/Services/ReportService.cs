@@ -22,6 +22,7 @@ namespace MyUserApp.Services
             var result = JsonStore.Load<List<InspectionReportModel>>(AppPaths.Reports);
             _allReports = result.Value ?? new List<InspectionReportModel>();
             var repairs = Normalize(_allReports);
+            foreach (var r in _allReports) MapImagePaths(r, AppPaths.FromStored);     // R3-H1: absolute in memory
             var problems = new List<string>();
             if (result.Problem != null) problems.Add(result.Problem);
             if (repairs.Count > 0) problems.Add("Some reports were repaired when loading:\n- " + string.Join("\n- ", repairs.Take(15)) +
@@ -52,6 +53,7 @@ namespace MyUserApp.Services
                     r.AnnotationsByImage[key] = list;
                 }
                 r.AdjustmentsByImage = Clean(r.AdjustmentsByImage);
+                r.AiNotesByImage = Clean(r.AiNotesByImage);
                 foreach (var key in r.AdjustmentsByImage.Keys.ToList())
                     r.AdjustmentsByImage[key] ??= new ImageAdjustmentModel();
                 if (string.IsNullOrWhiteSpace(r.ProjectName))
@@ -70,6 +72,23 @@ namespace MyUserApp.Services
             return repairs;
         }
 
+        /// <summary>Applies <paramref name="map"/> to every image path of a report: the list and the keys of its dictionaries.</summary>
+        internal static void MapImagePaths(InspectionReportModel r, Func<string, string> map)
+        {
+            r.ImagePaths = r.ImagePaths.Select(map).ToList();
+            r.ImageStatuses = MapKeys(r.ImageStatuses, map);
+            r.AnnotationsByImage = MapKeys(r.AnnotationsByImage, map);
+            r.AdjustmentsByImage = MapKeys(r.AdjustmentsByImage, map);
+            r.AiNotesByImage = MapKeys(r.AiNotesByImage, map);
+        }
+
+        private static Dictionary<string, TValue> MapKeys<TValue>(Dictionary<string, TValue> d, Func<string, string> map)
+        {
+            var result = new Dictionary<string, TValue>();
+            foreach (var kv in d) result[map(kv.Key)] = kv.Value;
+            return result;
+        }
+
         private static Dictionary<string, TValue> Clean<TValue>(Dictionary<string, TValue> d)
         {
             var clean = new Dictionary<string, TValue>();
@@ -84,7 +103,14 @@ namespace MyUserApp.Services
         {
             try
             {
-                JsonStore.Save(AppPaths.Reports, _allReports);
+                // R3-H1: the app's own photos are written relative to the data folder (in memory they stay absolute)
+                var stored = _allReports.Select(r =>
+                {
+                    var c = r.Clone();
+                    MapImagePaths(c, AppPaths.ToStored);
+                    return c;
+                }).ToList();
+                JsonStore.Save(AppPaths.Reports, stored);
                 return true;
             }
             catch (DataSaveException ex)
@@ -106,8 +132,11 @@ namespace MyUserApp.Services
             if (report == null) return false;
             if (_allReports.Any(r => r != report && r.ReportId == report.ReportId))
                 report.ReportId = Guid.NewGuid();     // R2-M6: never two reports with one ID
-            if (!_allReports.Contains(report)) _allReports.Add(report);
-            return SaveReports();
+            bool added = !_allReports.Contains(report);
+            if (added) _allReports.Add(report);
+            if (SaveReports()) return true;
+            if (added) _allReports.Remove(report);      // R3-L1: a report that could not be saved is not kept half-created
+            return false;
         }
 
         /// <summary>

@@ -80,10 +80,20 @@
                     <DataGrid ItemsSource="{Binding UsersView}" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single">
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="Username" Binding="{Binding Username}" Width="*"/>
-                            <DataGridTextColumn Header="Password" Binding="{Binding Password}" Width="*"/>
+                            <!-- H8: passwords are stored as hashes and never shown -->
+                            <DataGridCheckBoxColumn Header="Must change password" Binding="{Binding MustChangePassword}" Width="150"/>
                             <DataGridCheckBoxColumn Header="Is Admin" Binding="{Binding IsAdmin}" Width="100"/>
 
                             <!-- Template column for action buttons (e.g., Delete). -->
+                            <DataGridTemplateColumn Header="Password" Width="130">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <Button Content="Reset password" Style="{StaticResource SecondaryButtonStyle}"
+                                                Command="{Binding DataContext.ResetPasswordCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}"
+                                                CommandParameter="{Binding}"/>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
                             <DataGridTemplateColumn Header="Actions" Width="100">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
@@ -122,6 +132,40 @@
                 </DockPanel>
             </TabItem>
 
+            <!-- ======================= REPORT ASSIGNMENTS TAB (R2-H3) ======================= -->
+            <TabItem Header="Report Assignments">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="5,10,5,5">
+                        <TextBlock Text="Inspectors and verifiers are assigned here; the editor shows them read-only." VerticalAlignment="Center"
+                                   Margin="0,0,15,0" Foreground="{DynamicResource SecondaryTextBrush}"/>
+                        <Button Content="Save assignments" Command="{Binding SaveAssignmentsCommand}" Style="{DynamicResource PrimaryActionButtonStyle}"/>
+                    </StackPanel>
+                    <DataGrid ItemsSource="{Binding Assignments}" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" SelectionMode="Single">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Report" Binding="{Binding ProjectName}" IsReadOnly="True" Width="2*"/>
+                            <DataGridTextColumn Header="Test date" Binding="{Binding TestDate}" IsReadOnly="True" Width="*"/>
+                            <DataGridTemplateColumn Header="Inspector" Width="*">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <ComboBox IsEditable="False" SelectedItem="{Binding Inspector, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                  ItemsSource="{Binding DataContext.AssignableUsers, RelativeSource={RelativeSource AncestorType=DataGrid}}"/>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="Verifier" Width="*">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <ComboBox IsEditable="False" SelectedItem="{Binding Verifier, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                  ItemsSource="{Binding DataContext.AssignableUsers, RelativeSource={RelativeSource AncestorType=DataGrid}}"/>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridCheckBoxColumn Header="Same person" Binding="{Binding SamePerson, Mode=OneWay}" IsReadOnly="True" Width="100"/>
+                            <DataGridCheckBoxColumn Header="Changed" Binding="{Binding IsChanged, Mode=OneWay}" IsReadOnly="True" Width="80"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </DockPanel>
+            </TabItem>
             <!-- ======================= OPTIONS MANAGEMENT TAB ======================= -->
             <TabItem Header="Options Management">
                 <!-- Grid to layout the four option management sections. -->
