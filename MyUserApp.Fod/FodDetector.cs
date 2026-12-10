@@ -261,38 +261,22 @@ namespace MyUserApp.Fod
                     int qh = ph + (16 - ph % 16) % 16, qw = pw + (16 - pw % 16) % 16;   // padded to multiples of 16 (reflect)
                     // the flipped tiles: 0 = as is, 1 = horizontal flip, 2 = vertical flip
                     var input = new DenseTensor<float>(new[] { flips, 2, qh, qw });
-                    var buf = input.Buffer.Span;
                     int plane = qh * qw;
-                    for (int c = 0; c < 2; c++)
-                        for (int yy = 0; yy < qh; yy++)
-                        {
-                            int sy = y0 + FodPreprocessing.Reflect101(yy, ph);
-                            int srow = c * n + sy * W + x0;
-                            for (int xx = 0; xx < qw; xx++)
-                            {
-                                float v = x[srow + FodPreprocessing.Reflect101(xx, pw)];
-                                buf[c * plane + yy * qw + xx] = v;
-                                if (flips > 1)
-                                {
-                                    buf[(2 + c) * plane + yy * qw + (qw - 1 - xx)] = v;
-                                    buf[(4 + c) * plane + (qh - 1 - yy) * qw + xx] = v;
-                                }
-                            }
-                        }
+                    FillTile(x, n, W, x0, y0, pw, ph, qw, qh, flips, input.Buffer);
                     timing.Since("tensor_copy", t);
 
                     IDisposable? results = null;
                     try
                     {
                         // the output [flips, 1, qh, qw]: flip f's heat at f * plane
-                        ReadOnlySpan<float> ob;
+                        ReadOnlyMemory<float> ob;
                         if (batched)
                         {
                             t = FodTiming.Now;
                             var res = sess.Run(new[] { NamedOnnxValue.CreateFromTensor(inputName, input) });
                             results = res;
                             var o = res.First().AsTensor<float>();
-                            ob = o is DenseTensor<float> dt ? dt.Buffer.Span : o.ToArray();
+                            ob = o is DenseTensor<float> dt ? dt.Buffer : o.ToArray();
                             timing.Since(inferStep, t);
                         }
                         else
@@ -312,30 +296,77 @@ namespace MyUserApp.Fod
                         }
 
                         t = FodTiming.Now;
-                        // acc = h + flip_back(h_h) + flip_back(h_v), then / len(flips), cropped to the tile
-                        for (int yy = 0; yy < ph; yy++)
-                            for (int xx = 0; xx < pw; xx++)
-                            {
-                                float acc = 0f;
-                                acc += ob[yy * qw + xx];
-                                if (flips > 1)
-                                {
-                                    acc += ob[plane + yy * qw + (qw - 1 - xx)];
-                                    acc += ob[2 * plane + (qh - 1 - yy) * qw + xx];
-                                }
-                                int i = (y0 + yy) * W + x0 + xx;
-                                outp[i] += acc / flips;
-                                cnt[i] += 1f;
-                            }
+                        AccumulateTile(ob, outp, cnt, W, x0, y0, pw, ph, qw, qh, flips);
                         timing.Since("flip_back_accumulate", t);
                     }
                     finally { results?.Dispose(); }
                 }
             }
             long tn = FodTiming.Now;
-            for (int i = 0; i < n; i++) outp[i] /= Math.Max(cnt[i], 1f);
+            Parallel.For(0, H, y =>
+            {
+                for (int i = y * W, e = i + W; i < e; i++) outp[i] /= Math.Max(cnt[i], 1f);
+            });
             timing.Since("flip_back_accumulate", tn);
             return outp;
+        }
+
+        /// <summary>
+        /// The input tensor of one tile, [flips, 2, qh, qw]: the tile of both channels, reflect-padded (OpenCV
+        /// BORDER_REFLECT_101) to qh x qw; flips 1 and 2 are its horizontal and vertical mirror images. One task per
+        /// (channel, row); every element is written exactly once, so the result does not depend on the threads.
+        /// </summary>
+        static void FillTile(float[] x, int n, int W, int x0, int y0, int pw, int ph, int qw, int qh, int flips, Memory<float> buffer)
+        {
+            int plane = qh * qw;
+            Parallel.For(0, 2 * qh, cy =>
+            {
+                int c = cy / qh, yy = cy % qh;
+                var buf = buffer.Span;
+                int sy = y0 + FodPreprocessing.Reflect101(yy, ph);
+                var src = x.AsSpan(c * n + sy * W + x0, pw);
+                var row = buf.Slice(c * plane + yy * qw, qw);
+                src.CopyTo(row);
+                for (int xx = pw; xx < qw; xx++) row[xx] = src[FodPreprocessing.Reflect101(xx, pw)];
+                if (flips > 1)
+                {
+                    var h = buf.Slice((2 + c) * plane + yy * qw, qw);          // horizontal flip: the row reversed
+                    row.CopyTo(h);
+                    h.Reverse();
+                    row.CopyTo(buf.Slice((4 + c) * plane + (qh - 1 - yy) * qw, qw));   // vertical flip: rows reversed
+                }
+            });
+        }
+
+        /// <summary>
+        /// Adds one tile's output to the heat map: per pixel acc = h + flip_back(h_h) + flip_back(h_v) (in that
+        /// order, as train_cnn.predict_heatmap), outp += acc / flips, cnt += 1, cropped to the tile. One task per
+        /// row; tiles run one after another and a row of a tile touches its own pixels only, so every pixel gets
+        /// the same additions in the same order as with one thread (bit-identical).
+        /// </summary>
+        static void AccumulateTile(ReadOnlyMemory<float> output, float[] outp, float[] cnt, int W, int x0, int y0,
+                                   int pw, int ph, int qw, int qh, int flips)
+        {
+            int plane = qh * qw;
+            Parallel.For(0, ph, yy =>
+            {
+                var ob = output.Span;
+                int o0 = yy * qw, o1 = plane + yy * qw, o2 = 2 * plane + (qh - 1 - yy) * qw;
+                int i0 = (y0 + yy) * W + x0;
+                for (int xx = 0; xx < pw; xx++)
+                {
+                    float acc = 0f;
+                    acc += ob[o0 + xx];
+                    if (flips > 1)
+                    {
+                        acc += ob[o1 + (qw - 1 - xx)];
+                        acc += ob[o2 + xx];
+                    }
+                    int i = i0 + xx;
+                    outp[i] += acc / flips;
+                    cnt[i] += 1f;
+                }
+            });
         }
 
         void DisposeSessions()
