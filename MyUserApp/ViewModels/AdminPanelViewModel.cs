@@ -52,7 +52,7 @@ namespace MyUserApp.ViewModels
         /// Flag indicating if the new user should be an admin.
         /// </summary>
         private bool _newUserIsAdmin;
-        public bool NewUserIsAdmin { get => _newUserIsAdmin; set { _newUserIsAdmin = value; OnPropertyChanged(); } }
+        public bool NewUserIsAdmin { get => _newUserIsAdmin; set => SetField(ref _newUserIsAdmin, value); }
         #endregion
 
         #region Options Management Properties
@@ -129,7 +129,7 @@ namespace MyUserApp.ViewModels
         /// <summary>
         /// Event triggered to request a logout action from the main view.
         /// </summary>
-        public event Action OnLogoutRequested;
+        public event Action? OnLogoutRequested;
 
         /// <summary>
         /// Initializes a new instance of the AdminPanelViewModel.

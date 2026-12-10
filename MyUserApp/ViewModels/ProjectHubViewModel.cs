@@ -38,10 +38,10 @@ namespace MyUserApp.ViewModels
         // State for the image previewer.
         private int _currentImageIndex;
         private BitmapSource _previewImageSource;
-        public BitmapSource PreviewImageSource { get => _previewImageSource; private set { _previewImageSource = value; OnPropertyChanged(); } }
+        public BitmapSource PreviewImageSource { get => _previewImageSource; private set => SetField(ref _previewImageSource, value); }
         
         private string _imageCounterText;
-        public string ImageCounterText { get => _imageCounterText; private set { _imageCounterText = value; OnPropertyChanged(); } }
+        public string ImageCounterText { get => _imageCounterText; private set => SetField(ref _imageCounterText, value); }
         
         /// <summary>  
         /// The currently selected project in the list.
@@ -93,8 +93,8 @@ namespace MyUserApp.ViewModels
 
         // Events to signal navigation requests to the MainViewModel.
         public event Action<InspectionReportModel, AuthorType> OnOpenProjectRequested;
-        public event Action OnLogoutRequested;
-        public event Action<UserModel> OnStartNewProjectRequested;
+        public event Action? OnLogoutRequested;
+        public event Action<UserModel>? OnStartNewProjectRequested;
         private readonly UserModel _currentUser;
         /// <summary>
         /// Initializes the Project Hub, loading projects for the specified user.
@@ -327,7 +327,7 @@ namespace MyUserApp.ViewModels
         public ObservableCollection<AircraftFolder> GroupedProjects
         {
             get => _groupedProjects;
-            set { _groupedProjects = value; OnPropertyChanged(); }
+            set => SetField(ref _groupedProjects, value);
         }
 
         /// <summary>

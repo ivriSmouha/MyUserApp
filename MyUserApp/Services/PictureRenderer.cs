@@ -13,12 +13,8 @@ namespace MyUserApp.Services
     /// </summary>
     public static class PictureRenderer
     {
-        /// <summary>True for the DICOM file extensions the app accepts (the app's one copy of this test; the detector has the same rule).</summary>
-        public static bool IsDicom(string path)
-        {
-            string ext = Path.GetExtension(path ?? "").ToLowerInvariant();
-            return ext == ".dcm" || ext == ".dicom";
-        }
+        /// <summary>True for the DICOM file extensions the app accepts: the detector's rule, so both always agree.</summary>
+        public static bool IsDicom(string path) => MyUserApp.Fod.FodDetector.IsDicomPath(path);
 
         /// <summary>
         /// Loads a picture as the editor shows it. DICOM: rendered by fo-dicom with the file's own window/level.
@@ -263,6 +259,6 @@ namespace MyUserApp.Services
     /// <summary>A picture could not be loaded or exported; the message says why in plain words.</summary>
     public sealed class PictureException : Exception
     {
-        public PictureException(string message, Exception inner = null) : base(message, inner) { }
+        public PictureException(string message, Exception? inner = null) : base(message, inner) { }
     }
 }

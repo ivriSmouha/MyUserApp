@@ -20,7 +20,7 @@ namespace MyUserApp.ViewModels
     /// ViewModel for the main image editing screen. It manages the state and logic for
     /// viewing images, drawing annotations, adjusting image properties, and saving reports.
     /// </summary>
-    public class ImageEditorViewModel : BaseViewModel, IDisposable
+    public partial class ImageEditorViewModel : BaseViewModel, IDisposable
     {
         #region Private Fields
         // Core data and state
@@ -186,16 +186,7 @@ namespace MyUserApp.ViewModels
                 if (SelectedImage == null || !_sessionAdjustments.ContainsKey(SelectedImage.FilePath)) return 0f;
                 return _sessionAdjustments[SelectedImage.FilePath].Brightness;
             }
-            set
-            {
-                if (SelectedImage == null) return;
-                if (!_sessionAdjustments.ContainsKey(SelectedImage.FilePath))
-                    _sessionAdjustments[SelectedImage.FilePath] = new ImageAdjustmentModel();
-                _sessionAdjustments[SelectedImage.FilePath].Brightness = value;
-                OnPropertyChanged();
-                InvalidateCanvas();
-                SetDirty();
-            }
+            set => Adjust(a => a.Brightness = value);
         }
 
 
@@ -206,16 +197,19 @@ namespace MyUserApp.ViewModels
                 if (SelectedImage == null || !_sessionAdjustments.ContainsKey(SelectedImage.FilePath)) return 1f;
                 return _sessionAdjustments[SelectedImage.FilePath].Contrast;
             }
-            set
-            {
-                if (SelectedImage == null) return;
-                if (!_sessionAdjustments.ContainsKey(SelectedImage.FilePath))
-                    _sessionAdjustments[SelectedImage.FilePath] = new ImageAdjustmentModel();
-                _sessionAdjustments[SelectedImage.FilePath].Contrast = value;
-                OnPropertyChanged();
-                InvalidateCanvas();
-                SetDirty();
-            }
+            set => Adjust(a => a.Contrast = value);
+        }
+
+        /// <summary>D6: one body for the brightness and contrast setters (the selected picture's adjustments).</summary>
+        private void Adjust(Action<ImageAdjustmentModel> change, [System.Runtime.CompilerServices.CallerMemberName] string? property = null)
+        {
+            if (SelectedImage == null) return;
+            if (!_sessionAdjustments.TryGetValue(SelectedImage.FilePath, out var adj) || adj == null)
+                _sessionAdjustments[SelectedImage.FilePath] = adj = new ImageAdjustmentModel();
+            change(adj);
+            OnPropertyChanged(property);
+            InvalidateCanvas();
+            SetDirty();
         }
         #endregion
 
@@ -272,27 +266,26 @@ namespace MyUserApp.ViewModels
         public string AiStatusText
         {
             get => _aiStatusText;
-            private set { if (_aiStatusText == value) return; _aiStatusText = value; OnPropertyChanged(); }
+            private set => SetField(ref _aiStatusText, value);
         }
         #region Report Detail Properties
-        public string ReportAircraftType { get => _report.AircraftType; set { if (_report.AircraftType == value) return; _report.AircraftType = value; UpdateProjectNameAndSetDirty(); OnPropertyChanged(); } }
-        public string ReportTailNumber { get => _report.TailNumber; set { if (_report.TailNumber == value) return; _report.TailNumber = value; UpdateProjectNameAndSetDirty(); OnPropertyChanged(); } }
-        public string ReportAircraftSide { get => _report.AircraftSide; set { if (_report.AircraftSide == value) return; _report.AircraftSide = value; UpdateProjectNameAndSetDirty(); OnPropertyChanged(); } }
-        public string ReportReason { get => _report.Reason; set { if (_report.Reason == value) return; _report.Reason = value; SetDirty(); OnPropertyChanged(); } }
+        public string ReportAircraftType { get => _report.AircraftType; set => SetReportField(_report.AircraftType, value, v => _report.AircraftType = v, renames: true); }
+        public string ReportTailNumber { get => _report.TailNumber; set => SetReportField(_report.TailNumber, value, v => _report.TailNumber = v, renames: true); }
+        public string ReportAircraftSide { get => _report.AircraftSide; set => SetReportField(_report.AircraftSide, value, v => _report.AircraftSide = v, renames: true); }
+        public string ReportReason { get => _report.Reason; set => SetReportField(_report.Reason, value, v => _report.Reason = v); }
         // R2-H3: who inspects and who verifies is set when the report is created and changed only by the administrator
         // (Admin Panel, Report Assignments); in the editor it is shown, not editable, so no assignee can make themselves both.
         public string ReportInspectorName => _report.InspectorName;
         public string ReportVerifierName => _report.VerifierName;
-        public string ReportTestDate
+        public string ReportTestDate { get => _report.TestDate; set => SetReportField(_report.TestDate, value, v => _report.TestDate = v); }
+
+        /// <summary>D6: one body for the report detail setters: store, rename the project if the name uses it, mark unsaved, notify.</summary>
+        private void SetReportField(string current, string value, Action<string> store, bool renames = false, [System.Runtime.CompilerServices.CallerMemberName] string? property = null)
         {
-            get => _report.TestDate;
-            set
-            {
-                if (_report.TestDate == value) return;
-                _report.TestDate = value;
-                SetDirty();
-                OnPropertyChanged();
-            }
+            if (current == value) return;
+            store(value);
+            if (renames) UpdateProjectNameAndSetDirty(); else SetDirty();
+            OnPropertyChanged(property);
         }
         /// <summary>
         /// Updates the project's display name and marks the report as dirty.
@@ -308,7 +301,7 @@ namespace MyUserApp.ViewModels
         #region Role Switching Properties
         public bool IsDualRoleUser { get; }
         private AuthorType _activeRole;
-        public AuthorType ActiveRole { get => _activeRole; private set { _activeRole = value; OnPropertyChanged(); } }
+        public AuthorType ActiveRole { get => _activeRole; private set => SetField(ref _activeRole, value); }
         #endregion
 
         // ADDED: This new public property will be bound to the UI to control the cursor.
@@ -346,35 +339,8 @@ namespace MyUserApp.ViewModels
         public ICommand ExportSelectedImagesCommand { get; }
         #endregion
 
-        public event Action OnFinished;
-        public event Action RequestCanvasInvalidation;
-
-        private async Task ExportSelectedImagesAsync()
-        {
-            // מנקה פוקוס כדי שה-CheckBox האחרון שעליו לחצת יעדכן את הערך שלו מיד
-            Keyboard.ClearFocus();
-
-            // סינון רק של התמונות שסומנו ב-V
-            var selected = ImageThumbnails.Where(img => img.IsSelectedForExport).Select(img => img.FilePath).ToList();
-            if (!selected.Any())
-            {
-                MessageBox.Show("לא נבחרו תמונות לייצוא. אנא סמני לפחות תמונה אחת עם V.", "שגיאה", MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
-            }
-
-            // בחירת תיקיית יעד
-            var folderDialog = new Microsoft.Win32.OpenFolderDialog { Title = "בחר תיקייה לשמירת התמונות המסומנות" };
-            if (folderDialog.ShowDialog() != true) return;
-            string outputDirectory = folderDialog.FolderName;
-
-            // what is on screen now, copied before the worker starts (edits during the export can't change it)
-            var snapshot = BuildSnapshot();
-            var outcome = new ExportOutcome { Folder = outputDirectory };
-            await Task.Run(() => ReportExporter.ExportPictures(selected, snapshot.AnnotationsByImage, snapshot.AdjustmentsByImage,
-                                                              outputDirectory, withDicom: true, outcome));
-            MessageBox.Show(outcome.Message("ייצוא הושלם / Export finished"), "ייצוא הושלם", MessageBoxButton.OK,
-                            outcome.Failures.Count == 0 ? MessageBoxImage.Information : MessageBoxImage.Warning);
-        }
+        public event Action? OnFinished;
+        public event Action? RequestCanvasInvalidation;
 
         /// <summary>
         /// Initializes the Image Editor ViewModel with a specific report and user role.
@@ -657,102 +623,6 @@ namespace MyUserApp.ViewModels
         }
 
         /// <summary>
-        /// Exports every picture of a saved snapshot into the report's own export folder (R2-H1, R2-H2, R3-M1) and says
-        /// what was exported where, and what was not and why (L8, H7, R2-M1).
-        /// </summary>
-        private async Task ExportReportAsync(InspectionReportModel snapshot)
-        {
-            if (!snapshot.ImagePaths.Any())
-            {
-                MessageBox.Show("הדוח נשמר. אין תמונות לייצוא.\nReport saved. No images to export.", "Save Complete");
-                return;
-            }
-            var outcome = await Task.Run(() => ReportExporter.ExportReport(snapshot));
-            // M5: say (without asking) how many pictures nobody has marked yet
-            int notReviewed = snapshot.ImagePaths.Count(p => !snapshot.ImageStatuses.TryGetValue(p, out var st) || st == ImageItemModel.NotReviewed);
-            string title = "הדוח נשמר / Report saved" + (notReviewed > 0
-                ? $"\n{notReviewed} picture(s) are still \"{ImageItemModel.NotReviewed}\" (not reviewed)." : "");
-            MessageBox.Show(outcome.Message(title), "Save Complete", MessageBoxButton.OK,
-                            outcome.Fatal == null && outcome.Failures.Count == 0 ? MessageBoxImage.Information : MessageBoxImage.Warning);
-        }
-
-        private async void ExportSingleImage(object obj)
-        {
-            try { await ExportSingleImageAsync(obj as ImageItemModel ?? SelectedImage); }
-            catch (Exception ex)     // async void: nothing may escape
-            {
-                AppLog.Error("Single-image export failed", ex);
-                MessageBox.Show($"שגיאה בייצוא התמונה: {ReportExporter.Plain(ex)}", "שגיאה", MessageBoxButton.OK, MessageBoxImage.Error);
-            }
-        }
-
-        private async Task ExportSingleImageAsync(ImageItemModel item)
-        {
-            if (item == null || string.IsNullOrEmpty(item.FilePath) || !File.Exists(item.FilePath))
-            {
-                MessageBox.Show("הקובץ לא נמצא.", "שגיאה", MessageBoxButton.OK, MessageBoxImage.Error);
-                return;
-            }
-
-            bool isDicom = PictureRenderer.IsDicom(item.FilePath);
-            var saveFileDialog = new SaveFileDialog
-            {
-                Filter = isDicom
-                    ? "JPEG Image (*.jpg;*.jpeg)|*.jpg;*.jpeg|DICOM with circles (*.dcm)|*.dcm"
-                    : "JPEG Image (*.jpg;*.jpeg)|*.jpg;*.jpeg",
-                DefaultExt = ".jpg",
-                FileName = Path.GetFileNameWithoutExtension(item.FilePath) + ".jpg"
-            };
-            if (saveFileDialog.ShowDialog() != true) return;
-
-            string destinationPath = saveFileDialog.FileName;
-            string imagePath = item.FilePath;
-            var snapshot = BuildSnapshot();
-            snapshot.AnnotationsByImage.TryGetValue(imagePath, out var circles);
-            circles ??= new List<AnnotationModel>();
-            snapshot.AdjustmentsByImage.TryGetValue(imagePath, out var adjustments);
-
-            // DICOM: the original picture with every circle in its annotation layer (0033,1070)
-            if (isDicom && string.Equals(Path.GetExtension(destinationPath), ".dcm", StringComparison.OrdinalIgnoreCase))
-            {
-                try
-                {
-                    string warn = await Task.Run(() => SaveDicomWithCircles(imagePath, destinationPath, circles));
-                    MessageBox.Show($"קובץ ה-DICOM נשמר עם {circles.Count} סימונים.\nDICOM saved with {circles.Count} circle(s)." + (warn != null ? "\n\n" + warn : ""),
-                                    "הצלחה", MessageBoxButton.OK, MessageBoxImage.Information);
-                }
-                catch (Exception ex)
-                {
-                    AppLog.Error($"DICOM export of {imagePath} failed", ex);
-                    MessageBox.Show($"שגיאה בשמירת ה-DICOM: {ReportExporter.Plain(ex)}", "שגיאה", MessageBoxButton.OK, MessageBoxImage.Error);
-                }
-                return;
-            }
-
-            // R4-L2: success only when the file was really written
-            string failure = await Task.Run(() =>
-            {
-                try
-                {
-                    using var bmp = PictureRenderer.Load(imagePath);
-                    using var jpeg = PictureRenderer.ComposeJpeg(bmp, circles, adjustments);
-                    PictureRenderer.WriteFileAtomic(destinationPath, ExifCopy.WithSourceExif(imagePath, jpeg.AsSpan()));   // R3-L3
-                    return null;
-                }
-                catch (Exception ex)
-                {
-                    AppLog.Error($"JPEG export of {imagePath} failed", ex);
-                    return ReportExporter.Plain(ex);
-                }
-            });
-            if (failure == null && File.Exists(destinationPath))
-                MessageBox.Show("התמונה עם הסימונים יוצאה בהצלחה ל-JPEG!", "הצלחה", MessageBoxButton.OK, MessageBoxImage.Information);
-            else
-                MessageBox.Show($"התמונה לא יוצאה / The picture was not exported:\n{Path.GetFileName(imagePath)}: {failure ?? "no file was written"}",
-                                "שגיאה", MessageBoxButton.OK, MessageBoxImage.Error);
-        }
-
-        /// <summary>
         /// "No, don't save": the editor goes back to exactly what was last saved (positions, sizes, adjustments, added and
         /// removed images, metadata). Copies made by Add Images that were never saved go to the Recycle Bin.
         /// </summary>
@@ -814,238 +684,7 @@ namespace MyUserApp.ViewModels
 
         #endregion
 
-        #region User Interaction and Drawing
-        /// <summary>
-        /// Main drawing method called by the SkiaSharp canvas view to render the scene.
-        /// </summary>
-        public void Draw(SKSurface surface, SKImageInfo info)
-        {
-            var canvas = surface.Canvas;
-            canvas.Clear(SKColors.Black);
-            if (_currentBitmap == null) return;
-
-            if (_lastCanvasInfo.Width != info.Width || _lastCanvasInfo.Height != info.Height)
-            {
-                _lastCanvasInfo = info;
-                FitImageToView();
-            }
-
-            canvas.Save();
-            canvas.Translate(info.Width / 2f, info.Height / 2f);
-            canvas.Translate(_panOffset.X, _panOffset.Y);
-            canvas.RotateDegrees(_rotationDegrees);
-            canvas.Scale(_zoomScale);
-
-            // R2-M8 / L4: one colour filter until brightness or contrast change (not a new native object per repaint)
-            if (_filterKey != (BrightnessValue, ContrastValue))
-            {
-                _filter?.Dispose();
-                _filter = PictureRenderer.CreateColorFilter(BrightnessValue, ContrastValue);
-                _filterKey = (BrightnessValue, ContrastValue);
-            }
-            using (var bitmapPaint = new SKPaint { ColorFilter = _filter })
-            {
-                canvas.DrawBitmap(_currentBitmap, -_currentBitmap.Width / 2f, -_currentBitmap.Height / 2f, bitmapPaint);
-            }
-
-            using (var paint = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke })
-            {
-                var annotationsToDraw = (CurrentAnnotations ?? Enumerable.Empty<AnnotationModel>()).Where(ShouldShowAnnotation).ToList();
-                if (_previewAnnotation != null)
-                {
-                    annotationsToDraw.Add(_previewAnnotation);
-                }
-
-                // R4-M6: the file's own circles first (underneath), thin and in the colour stored with them
-                paint.PathEffect = null;
-                foreach (var e in _fileCircles)
-                {
-                    paint.Color = ParseRgb(e.Color);
-                    paint.StrokeWidth = 1.5f / _zoomScale;
-                    canvas.DrawOval((float)(e.Cx - _currentBitmap.Width / 2.0), (float)(e.Cy - _currentBitmap.Height / 2.0),
-                                    (float)e.Rx, (float)e.Ry, paint);
-                }
-
-                foreach (var annotation in annotationsToDraw)
-                {
-                    bool isPreview = annotation == _previewAnnotation;
-                    paint.Color = isPreview ? SKColors.White : GetAnnotationSKColor(annotation);
-                    paint.StrokeWidth = isPreview || annotation.IsSelected ? (4 / _zoomScale) : (2 / _zoomScale);
-                    paint.PathEffect?.Dispose();
-                    paint.PathEffect = isPreview ? SKPathEffect.CreateDash(new float[] { 10 / _zoomScale, 10 / _zoomScale }, 0)
-                                     : annotation.AdjustedBy != null ? SKPathEffect.CreateDash(new float[] { 12 / _zoomScale, 5 / _zoomScale }, 0)   // R4-M2: an adjusted AI circle
-                                     : null;
-
-                    float circleX = (float)((annotation.CenterX - 0.5) * _currentBitmap.Width);
-                    float circleY = (float)((annotation.CenterY - 0.5) * _currentBitmap.Height);
-                    float circleR = (float)(annotation.Radius * _currentBitmap.Width);
-                    canvas.DrawOval(circleX, circleY, circleR, circleR, paint);
-                }
-            }
-            canvas.Restore();
-        }
-
-        /// <summary>
-        /// Initiates a drawing or selection action based on user input.
-        /// </summary>
-        public void StartInteraction(float x, float y, bool isRightClick)
-        {
-            // שמירת נקודת ההתחלה של האינטראקציה (במונחי מסך)
-            _interactionStartPoint = new SKPoint(x, y);
-
-            if (isRightClick)
-            {
-                // --- מצב גרירה (Panning) ---
-                _currentMode = InteractionMode.Panning;
-                _panStartOffset = _panOffset; // שמירת האופסט הנוכחי כבסיס לגרירה
-                CurrentCanvasCursor = _panCursor;
-            }
-            else
-            {
-                // --- מצב ציור/בחירה (לחיצה שמאלית) ---
-                // כאן אנחנו משתמשים בלוגיקה שכבר קיימת אצלך ב-StartDrawing המקורי
-
-                SKPoint? imagePoint = ScreenToImageCoordinates(new SKPoint(x, y));
-
-                if (imagePoint == null || imagePoint.Value.X < 0 || imagePoint.Value.X > 1 || imagePoint.Value.Y < 0 || imagePoint.Value.Y > 1)
-                {
-                    _currentMode = InteractionMode.None;
-                    return;
-                }
-
-                // בדיקה אם לחצו על עיגול קיים
-                AnnotationModel clickedAnnotation = CheckForAnnotationHit(imagePoint.Value);
-
-                if (clickedAnnotation != null)
-                {
-                    // אם זה שייך לתפקיד השני - מאפשר לצייר עיגול בתוכו (Nesting)
-                    bool isNestablePair = (clickedAnnotation.Author == AuthorType.Inspector && ActiveRole == AuthorType.Verifier) ||
-                                          (clickedAnnotation.Author == AuthorType.Verifier && ActiveRole == AuthorType.Inspector);
-
-                    if (isNestablePair)
-                    {
-                        _currentMode = InteractionMode.Drawing;
-                        _interactionStartPoint = new SKPoint((float)clickedAnnotation.CenterX, (float)clickedAnnotation.CenterY);
-                        _previewAnnotation = new AnnotationModel { Author = ActiveRole, CenterX = clickedAnnotation.CenterX, CenterY = clickedAnnotation.CenterY, Radius = 0 };
-                    }
-                    else if (IsAnnotationEditable(clickedAnnotation))
-                    {
-                        // בחירת עיגול קיים; גרירה מזיזה אותו, גרירה מהשפה משנה את גודלו
-                        // select an existing circle; dragging it moves it, dragging its rim resizes it
-                        SelectedAnnotation = clickedAnnotation;
-                        BeginEdit(clickedAnnotation, imagePoint.Value, new SKPoint(x, y));
-                    }
-                }
-                else
-                {
-                    // ציור עיגול חדש לגמרי
-                    SelectedAnnotation = null;
-                    _currentMode = InteractionMode.Drawing;
-                    _interactionStartPoint = imagePoint.Value; // כאן משתמשים בנקודת התמונה
-                    _previewAnnotation = new AnnotationModel { Author = ActiveRole, CenterX = imagePoint.Value.X, CenterY = imagePoint.Value.Y, Radius = 0 };
-                    CurrentCanvasCursor = _drawCursor;
-                }
-            }
-
-            InvalidateCanvas();
-        }
-
-        /// <summary>
-        /// Updates the view based on mouse movement during panning or drawing.
-        /// </summary>
-        public void UpdateInteraction(float x, float y)
-        {
-            switch (_currentMode)
-            {
-                case InteractionMode.Panning:
-                    _panOffset = new SKPoint(_panStartOffset.X + (x - _interactionStartPoint.X), _panStartOffset.Y + (y - _interactionStartPoint.Y));
-                    InvalidateCanvas();
-                    break;
-                case InteractionMode.Moving:
-                case InteractionMode.Resizing:
-                    UpdateEdit(x, y);
-                    break;
-                case InteractionMode.Drawing:
-                    SKPoint? currentImagePoint = ScreenToImageCoordinates(new SKPoint(x, y));
-                    if (currentImagePoint == null || _previewAnnotation == null) return;
-
-                    float clampedX = Math.Max(0f, Math.Min(1f, currentImagePoint.Value.X));
-                    float clampedY = Math.Max(0f, Math.Min(1f, currentImagePoint.Value.Y));
-
-                    // M1: the circle passes through the pointer in every direction (pixels; Radius is a fraction of the width)
-                    _previewAnnotation.Radius = PixelDistance(new SKPoint(clampedX, clampedY), _interactionStartPoint.X, _interactionStartPoint.Y)
-                                                / _currentBitmap.Width;
-                    InvalidateCanvas();
-                    break;
-            }
-        }
-
-        /// <summary>
-        /// Finalizes an interaction, creating an annotation if one was being drawn.
-        /// </summary>
-        public void EndInteraction(float x, float y)
-        {
-            // MODIFIED: Reset the cursor to the default arrow.
-            CurrentCanvasCursor = _defaultCursor;
-
-            if (_editTarget != null)       // a move or resize ends (also if a right press turned the drag into panning)
-            {
-                var a = _editTarget;
-                var after = (a.CenterX, a.CenterY, a.Radius);
-                if (after != _editBefore)
-                    ExecuteCommand(new ChangeAnnotationGeometryCommand(a, _editBefore, after, _userName));   // undoable
-                _editTarget = null;
-            }
-            if (_currentMode == InteractionMode.Drawing && _previewAnnotation != null)
-            {
-                if (_currentBitmap != null && _previewAnnotation.Radius * _currentBitmap.Width > EditorInteraction.MinDrawnRadiusPx)
-                {
-                    ExecuteCommand(new AddAnnotationCommand(CurrentAnnotations, _previewAnnotation));
-                    SelectedAnnotation = _previewAnnotation;
-                }
-            }
-            _currentMode = InteractionMode.None;
-            _previewAnnotation = null;
-            InvalidateCanvas();
-        }
-
-        /// <summary>
-        /// Zooms the canvas view in or out, centered on the mouse cursor position.
-        /// </summary>
-        public void Zoom(float factor, float anchorX, float anchorY)
-        {
-            if (_lastCanvasInfo.Width == 0) return;
-
-            float oldScale = _zoomScale;
-            // M11: the lower limit follows the picture (a large DICOM fits below 0.1), and zooming out never enlarges
-            float min = Math.Min(0.1f, _fitScale * 0.5f);
-            _zoomScale = Math.Clamp(_zoomScale * factor, min, 10.0f);
-            if (factor < 1f) _zoomScale = Math.Min(_zoomScale, oldScale);
-            if (factor > 1f) _zoomScale = Math.Max(_zoomScale, oldScale);
-            float scaleRatio = _zoomScale / oldScale;
-
-            float canvasCenterX = _lastCanvasInfo.Width / 2f;
-            float canvasCenterY = _lastCanvasInfo.Height / 2f;
-            _panOffset = new SKPoint(
-                (anchorX - canvasCenterX) - scaleRatio * (anchorX - canvasCenterX - _panOffset.X),
-                (anchorY - canvasCenterY) - scaleRatio * (anchorY - canvasCenterY - _panOffset.Y)
-            );
-            InvalidateCanvas();
-        }
-
-        /// <summary>
-        /// Initiates a pan operation.
-        /// </summary>
-        public void StartPan(float x, float y)
-        {
-            // MODIFIED: Set the cursor to the panning cursor.
-            CurrentCanvasCursor = _panCursor;
-
-            _currentMode = InteractionMode.Panning;
-            _interactionStartPoint = new SKPoint(x, y);
-            _panStartOffset = _panOffset;
-        }
-        #endregion
+        // Drawing and pointer interaction: ImageEditorViewModel.Interaction.cs; detection: .Detection.cs; export: .Export.cs
 
         #region Helper Methods
         /// <summary>
@@ -1082,11 +721,7 @@ namespace MyUserApp.ViewModels
         /// <summary>Called after every change: "unsaved changes" is recomputed by comparing with the last save.</summary>
         private void SetDirty() => RefreshDirty();
 
-        private static readonly List<string> CustomOrder = new List<string>
-        {
-            "7", "8", "9", "10", "11", "11A", "12", "12A", "13", "14", "15", "16",
-            "17H", "18H", "17", "18", "19", "20", "21H", "22H", "21", "22"
-        };
+
 
         private static string ReportImagesRoot => AppPaths.ReportImages;     // M14: the data folder
 
@@ -1181,21 +816,7 @@ namespace MyUserApp.ViewModels
                 allPaths.AddRange(newItems);
 
                 // 2. ביצוע המיון לפי הלוגיקה שלך
-                var sortedPaths = allPaths.Distinct().OrderBy(path =>
-                {
-                    string fileName = Path.GetFileNameWithoutExtension(path.FilePath).ToUpper();
-
-                    // חילוץ הקוד (החלק שאחרי ה-L או ה-R)
-                    // אם השם הוא "R11A", הקוד יהיה "11A"
-                    string code = fileName.Length > 1 ? fileName.Substring(1) : fileName;
-
-                    // חיפוש האינדקס ברשימה המוגדרת
-                    int index = CustomOrder.IndexOf(code);
-
-                    // אם לא נמצא (index == -1), נחזיר ערך גבוה מאוד כדי שיעבור לסוף
-                    return index == -1 ? int.MaxValue : index;
-                })
-                .ThenBy(item => item.FilePath, StringComparer.OrdinalIgnoreCase) // התיקון: השוואת מחרוזת נתיב הקובץ בצורה בטוחה
+                var sortedPaths = ImageOrder.Sort(allPaths.Distinct(), item => item.FilePath)     // D7: one sort order
                 .ToList();
 
                 // 3. עדכון ה-ObservableCollection והמודל של הדו"ח
@@ -1284,195 +905,7 @@ namespace MyUserApp.ViewModels
             UpdateCommandStates();
         }
 
-        /// <summary>
-        /// Resets the view to fit the image within the canvas.
-        /// </summary>
-        private void FitImageToView()
-        {
-            if (_currentBitmap == null || _lastCanvasInfo.Width == 0) return;
-            var widthScale = (float)_lastCanvasInfo.Width / _currentBitmap.Width;
-            var heightScale = (float)_lastCanvasInfo.Height / _currentBitmap.Height;
-            _zoomScale = Math.Min(widthScale, heightScale);
-            _fitScale = _zoomScale;
-            _panOffset = SKPoint.Empty;
-            _rotationDegrees = 0f;
-            InvalidateCanvas();
-        }
-
-        private void ResetView(object _ = null)
-        {
-            FitImageToView();
-        }
-
-        /// <summary>
-        /// Rotates the image by a specified angle.
-        /// </summary>
-        private void Rotate(float angle)
-        {
-            _rotationDegrees = (_rotationDegrees + angle) % 360;   // a view setting, not saved (L3): not an unsaved change
-            InvalidateCanvas();
-        }
-
-        /// <summary>
-        /// Runs the FOD detector (NDEX models, in process) on the image on screen and draws its alarms as AI circles.
-        /// While it runs the other pictures stay usable, the status shows progress and a Cancel button (R4-M4). The
-        /// result goes to the image that was analysed, as one undo step in that image's history, even if another image
-        /// is on screen by then. A new run replaces that image's untouched AI circles; circles the inspector moved or
-        /// resized are kept (R4-M1). The detector's warnings and a move to the CPU are shown, and kept with the report
-        /// (R4-H2). One run at a time.
-        /// </summary>
-        private async Task RunAiAnalysis()
-        {
-            if (IsAiLoading) return;                       // re-entry guard (double click)
-            var item = SelectedImage;
-            if (item == null)
-            {
-                MessageBox.Show("Please select an image before running FOD detection.", "No Image Selected");
-                return;
-            }
-            string path = item.FilePath;
-            if (!IsDicomFile(path))
-            {
-                MessageBox.Show("זיהוי FOD פועל רק על תמונות DICOM (.dcm) המקוריות.\nFOD detection works on the original DICOM (.dcm) X-ray pictures only.",
-                                "FOD Detection", MessageBoxButton.OK, MessageBoxImage.Information);
-                return;
-            }
-
-            // the annotation collection of the analysed image, captured before the await
-            if (!_sessionAnnotations.TryGetValue(path, out var target))
-            {
-                target = new ObservableCollection<AnnotationModel>();
-                _sessionAnnotations[path] = target;
-            }
-
-            var cts = new CancellationTokenSource();
-            _detectCts = cts;
-            _detectingPath = path;
-            IsAiLoading = true;
-            StartProgress(path);
-            try
-            {
-                var loaded = _loadedDicom is { } l && l.Path == path ? l.File : null;
-                var detection = await FodDetectionService.Instance.DetectForEditorAsync(path, loaded, cts.Token);
-
-                // the image may have been removed from the report while the detector ran
-                if (!_report.ImagePaths.Contains(path) && !ImageThumbnails.Any(t => t.FilePath == path))
-                {
-                    AiStatusText = "";
-                    return;
-                }
-
-                var command = new ReplaceAiAnnotationsCommand(target, detection.Annotations, detection.Width > 0 ? (double)detection.Height / detection.Width : 1.0);
-                if (command.ChangesSomething)
-                {
-                    if (SelectedAnnotation != null && SelectedAnnotation.Author == AuthorType.AI && target.Contains(SelectedAnnotation))
-                        SelectedAnnotation = null;
-                    ExecuteOn(path, command);               // undoable on its own picture
-                }
-
-                var notes = new List<string> { Summary(detection, command, path) };
-                notes.AddRange(detection.Warnings.Select(w => "⚠ " + w));
-                if (detection.Device == "CPU" && detection.ProviderNote != null)
-                    notes.Add("⚠ The GPU could not be used; detection runs on the CPU and takes about 90 s per picture.");
-                else if (detection.ProviderNote != null)
-                    notes.Add("⚠ " + detection.ProviderNote);
-                if (detection.ProviderNote != null) AppLog.Warn("FOD detector: " + detection.ProviderNote);
-                notes.Add($"Detector: {FodDetectionService.DetectorVersion}; app {ReportService.CurrentAppVersion}");   // G-24
-                _report.AiNotesByImage[path] = notes;
-                RefreshDirty();
-                if (detection.SwitchedToCpu)                 // said once, in plain words, when it happens
-                    StatusNotice = "The GPU stopped working for FOD detection; the detector now uses the CPU (about 90 s per picture) until the app is restarted.";
-
-                if (SelectedImage?.FilePath == path) ShowAiNotesOf(path);
-                else AiStatusText = $"{Path.GetFileName(path)}: " + string.Join("\n", notes);
-            }
-            catch (OperationCanceledException)
-            {
-                AiStatusText = $"Detection on {Path.GetFileName(path)} cancelled. Nothing was changed.";
-            }
-            catch (FodSetupException ex)
-            {
-                AppLog.Error("FOD detector setup", ex);
-                AiStatusText = ex.UserMessage;
-                MessageBox.Show("גלאי ה-FOD אינו מותקן כראוי. הבדיקה הידנית אינה מושפעת. פנה לתמיכה.\n" + ex.UserMessage + "\n\n(Details: " + AppLog.CurrentFile + ")",
-                                "FOD detector unavailable", MessageBoxButton.OK, MessageBoxImage.Warning);
-            }
-            catch (Exception ex) when (ex is FodInputException or NotSupportedException)
-            {
-                AppLog.Warn($"FOD detection not possible on {path}: {ex.Message}");
-                AiStatusText = $"{Path.GetFileName(path)}: {ex.Message}";
-                MessageBox.Show($"לא ניתן להריץ זיהוי FOD על התמונה הזו.\n{ex.Message}", "FOD Detection", MessageBoxButton.OK, MessageBoxImage.Information);
-            }
-            catch (Exception ex)
-            {
-                AppLog.Error($"FOD detection on {path} failed", ex);
-                AiStatusText = "FOD detection failed: " + ex.Message;
-                MessageBox.Show($"שגיאה בזיהוי FOD / FOD detection failed:\n{ex.Message}\n\n(Details: {AppLog.CurrentFile})", "שגיאה", MessageBoxButton.OK, MessageBoxImage.Error);
-            }
-            finally
-            {
-                StopProgress();
-                if (ReferenceEquals(_detectCts, cts)) _detectCts = null;
-                cts.Dispose();
-                _detectingPath = null;
-                IsAiLoading = false;
-                OnPropertyChanged(nameof(DetectButtonText));
-                OnPropertyChanged(nameof(DetectButtonToolTip));
-            }
-        }
-
-        private static string Summary(EditorDetection d, ReplaceAiAnnotationsCommand c, string path)
-        {
-            string text = $"Detected {d.Annotations.Count} in {d.Seconds:0.0} s ({d.Device})";
-            if (c.KeptCount > 0)
-                text += $"; {c.KeptCount} AI circle(s) you adjusted kept, {c.AddedCount} new";
-            return text;
-        }
-
-        /// <summary>Shows what the last detection of this picture said (kept with the report), or nothing.</summary>
-        private void ShowAiNotesOf(string path)
-        {
-            AiStatusText = path != null && _report.AiNotesByImage.TryGetValue(path, out var notes) && notes?.Count > 0
-                ? string.Join("\n", notes)
-                : "";
-        }
-
-        private void CancelDetection()
-        {
-            try { _detectCts?.Cancel(); } catch (ObjectDisposedException) { }
-            if (IsAiLoading) AiProgressText = "Stopping the detection...";
-        }
-
-        private void StartProgress(string path)
-        {
-            string device = FodDetectionService.Instance.Device;
-            _detectEstimate = device switch
-            {
-                "GPU" => "a few seconds on the GPU",
-                "CPU" => "about 90 s on the CPU",
-                _ => "loading the detector first; up to a minute"
-            };
-            _detectStarted = DateTime.Now;
-            string name = Path.GetFileName(path);
-            AiProgressText = $"Detecting FOD in {name}... ({_detectEstimate})";
-            _detectTimer?.Stop();
-            _detectTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-            _detectTimer.Tick += (_, _) =>
-            {
-                if (_detectCts?.IsCancellationRequested == true) return;
-                AiProgressText = $"Detecting FOD in {name}... {(DateTime.Now - _detectStarted).TotalSeconds:0} s ({_detectEstimate})";
-            };
-            _detectTimer.Start();
-        }
-
-        private void StopProgress()
-        {
-            _detectTimer?.Stop();
-            _detectTimer = null;
-            AiProgressText = "";
-        }
-
-        public void DeleteSelectedAnnotation(object _ = null)
+        public void DeleteSelectedAnnotation(object? _ = null)
         {
             if (SelectedAnnotation == null || !IsAnnotationEditable(SelectedAnnotation)) return;
             if (CurrentAnnotations == null || !CurrentAnnotations.Contains(SelectedAnnotation))     // R2-L1: a ghost selection
@@ -1484,7 +917,7 @@ namespace MyUserApp.ViewModels
             SelectedAnnotation = null;
         }
 
-        private void Undo(object _ = null)
+        private void Undo(object? _ = null)
         {
             if (!CanUndo()) return;
             var command = UndoStack.Pop();
@@ -1496,7 +929,7 @@ namespace MyUserApp.ViewModels
             RefreshDirty();       // H6: compared with the last save, not "is anything left to undo"
         }
 
-        private void Redo(object _ = null)
+        private void Redo(object? _ = null)
         {
             if (!CanRedo()) return;
             var command = RedoStack.Pop();
@@ -1515,8 +948,8 @@ namespace MyUserApp.ViewModels
                 SelectedAnnotation = null;
         }
 
-        private bool CanUndo(object _ = null) => UndoStack.Any();
-        private bool CanRedo(object _ = null) => RedoStack.Any();
+        private bool CanUndo(object? _ = null) => UndoStack.Any();
+        private bool CanRedo(object? _ = null) => RedoStack.Any();
 
         private void ClearHistory()
         {
@@ -1532,132 +965,12 @@ namespace MyUserApp.ViewModels
 
         private void InvalidateCanvas() => RequestCanvasInvalidation?.Invoke();
 
-        private bool ShouldShowAnnotation(AnnotationModel annotation)
-        {
-            return annotation.Author switch
-            {
-                AuthorType.Inspector => ShowInspectorAnnotations,
-                AuthorType.Verifier => ShowVerifierAnnotations,
-                AuthorType.AI => ShowAiAnnotations,
-                _ => true
-            };
-        }
-
-        /// <summary>
-        /// Writes a copy of a DICOM picture with the circles (all authors) added to its Carestream annotation layer,
-        /// tag (0033,1070), in the format of the original FOD files (y counted from the bottom). The circles already
-        /// in the original file are kept; the pixel data is not touched. Returns a warning or null.
-        /// </summary>
-        private static string SaveDicomWithCircles(string sourcePath, string destinationPath, IReadOnlyList<AnnotationModel> annotations)
-        {
-            return DicomAnnotationLayer.WriteAnnotatedCopy(sourcePath, destinationPath,
-                (width, height) => FodDetectionService.ToEllipses(annotations, width, height));
-        }
-
-        private SKColor GetAnnotationSKColor(AnnotationModel annotation)
-        {
-            if (annotation.IsSelected) return SKColors.LimeGreen;     // on screen only; exports use the author colour (M3)
-            return PictureRenderer.ColorOf(annotation.Author);
-        }
-
-        /// <summary>
-        /// Converts screen coordinates (from the UI) to relative image coordinates (0-1).
-        /// </summary>
-        private SKPoint? ScreenToImageCoordinates(SKPoint screenPoint)
-        {
-            if (_currentBitmap == null || _lastCanvasInfo.Width == 0) return null;
-
-            var matrix = SKMatrix.CreateIdentity();
-            SKMatrix.PostConcat(ref matrix, SKMatrix.CreateTranslation(-_currentBitmap.Width / 2f, -_currentBitmap.Height / 2f));
-            SKMatrix.PostConcat(ref matrix, SKMatrix.CreateScale(_zoomScale, _zoomScale));
-            SKMatrix.PostConcat(ref matrix, SKMatrix.CreateRotationDegrees(_rotationDegrees));
-            SKMatrix.PostConcat(ref matrix, SKMatrix.CreateTranslation(_panOffset.X, _panOffset.Y));
-            SKMatrix.PostConcat(ref matrix, SKMatrix.CreateTranslation(_lastCanvasInfo.Width / 2f, _lastCanvasInfo.Height / 2f));
-
-            if (!matrix.TryInvert(out var invertedMatrix)) return null;
-
-            SKPoint imagePixelPoint = invertedMatrix.MapPoint(screenPoint);
-            return new SKPoint(imagePixelPoint.X / _currentBitmap.Width, imagePixelPoint.Y / _currentBitmap.Height);
-        }
-
-
-
-        /// <summary>
-        /// Checks if a click at a given point hits any existing annotation.
-        /// </summary>
-        private AnnotationModel CheckForAnnotationHit(SKPoint relativePoint)
-        {
-            if (_currentBitmap == null || CurrentAnnotations == null) return null;
-            for (int i = CurrentAnnotations.Count - 1; i >= 0; i--)
-            {
-                var annotation = CurrentAnnotations[i];
-                // R4-M3 / M2: measured in image pixels, so the grab band is the same all round (it was 23 % wider above
-                // and below on a 3520 x 4318 picture); 5 screen pixels outside the line still grab it
-                double rPx = annotation.Radius * _currentBitmap.Width;
-                if (PixelDistance(relativePoint, annotation.CenterX, annotation.CenterY) <= rPx + EditorInteraction.GrabBandScreenPx / _zoomScale) return annotation;
-            }
-            return null;
-        }
-
-
         /// <summary>
         /// Toggles the active role between Inspector and Verifier for dual-role users.
         /// </summary>
         private void SwitchActiveRole(object obj)
         {
             ActiveRole = (ActiveRole == AuthorType.Inspector) ? AuthorType.Verifier : AuthorType.Inspector;
-        }
-
-        /// <summary>
-        /// Starts moving or resizing a circle the user may edit: a press near its rim resizes, elsewhere inside moves.
-        /// Nothing changes until the pointer has moved a few pixels, so a click only selects.
-        /// </summary>
-        private void BeginEdit(AnnotationModel annotation, SKPoint imagePoint, SKPoint screenPoint)
-        {
-            if (_currentBitmap == null) { _currentMode = InteractionMode.None; return; }
-            _editTarget = annotation;
-            _editBefore = (annotation.CenterX, annotation.CenterY, annotation.Radius);
-            _editGrab = imagePoint;
-            _editGrabScreen = screenPoint;
-            _editDragging = false;
-            double rPx = annotation.Radius * _currentBitmap.Width;
-            double rim = Math.Min(EditorInteraction.RimBandScreenPx / _zoomScale, EditorInteraction.RimMaxFraction * rPx);      // rim band, image pixels
-            // R4-M3: the resize band is centred on the visible line (inside and just outside it)
-            bool onRim = Math.Abs(PixelDistance(imagePoint, annotation.CenterX, annotation.CenterY) - rPx) <= rim;
-            _currentMode = onRim ? InteractionMode.Resizing : InteractionMode.Moving;
-            CurrentCanvasCursor = onRim ? Cursors.SizeNWSE : Cursors.SizeAll;
-        }
-
-        private void UpdateEdit(float x, float y)
-        {
-            if (_editTarget == null || _currentBitmap == null) return;
-            if (!_editDragging)
-            {
-                float dxs = x - _editGrabScreen.X, dys = y - _editGrabScreen.Y;
-                if (dxs * dxs + dys * dys < EditorInteraction.ClickScreenPx * EditorInteraction.ClickScreenPx) return;   // still a click
-                _editDragging = true;
-            }
-            SKPoint? p = ScreenToImageCoordinates(new SKPoint(x, y));
-            if (p == null) return;
-            if (_currentMode == InteractionMode.Moving)
-            {
-                _editTarget.CenterX = Math.Clamp(_editBefore.X + (p.Value.X - _editGrab.X), 0.0, 1.0);
-                _editTarget.CenterY = Math.Clamp(_editBefore.Y + (p.Value.Y - _editGrab.Y), 0.0, 1.0);
-            }
-            else
-            {
-                // radius = distance from the centre to the pointer (at least 6 px, as small as a drawn circle may be)
-                double rPx = PixelDistance(p.Value, _editTarget.CenterX, _editTarget.CenterY);
-                _editTarget.Radius = Math.Max(rPx, EditorInteraction.MinResizedRadiusPx) / _currentBitmap.Width;
-            }
-            InvalidateCanvas();
-        }
-
-        /// <summary>Distance in image pixels between a relative point and a relative centre.</summary>
-        private double PixelDistance(SKPoint p, double centerX, double centerY)
-        {
-            double dx = (p.X - centerX) * _currentBitmap.Width, dy = (p.Y - centerY) * _currentBitmap.Height;
-            return Math.Sqrt(dx * dx + dy * dy);
         }
 
         private static bool IsDicomFile(string path) => PictureRenderer.IsDicom(path);
@@ -1680,25 +993,6 @@ namespace MyUserApp.ViewModels
             return p.Length >= 3 && byte.TryParse(p[0], out var r) && byte.TryParse(p[1], out var g) && byte.TryParse(p[2], out var b)
                 ? new SKColor(r, g, b) : SKColors.LimeGreen;
         }
-
-        /// <summary>
-        /// Determines if the current user is allowed to edit a given annotation.
-        /// </summary>
-        private bool IsAnnotationEditable(AnnotationModel annotation)
-        {
-            if (annotation == null) return false;
-
-            // *** השינוי החדש: אם העיגול נוצר על ידי ה-AI, הוא תמיד ניתן לבחירה ומחיקה ***
-            if (annotation.Author == AuthorType.AI) return true;
-
-            if (IsDualRoleUser)
-            {
-                return annotation.Author == AuthorType.Inspector || annotation.Author == AuthorType.Verifier;
-            }
-            return annotation.Author == _currentUserRole;
-        }
-
-
 
         /// <summary>
         /// Releases the SKBitmap resource.
@@ -1742,7 +1036,7 @@ namespace MyUserApp.ViewModels
         public string Status
         {
             get => _status;
-            set { _status = value; OnPropertyChanged(); }
+            set => SetField(ref _status, value);
         }
 
         // המאפיין חייב להיות ציבורי (public) ולקרוא ל-OnPropertyChanged

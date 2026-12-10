@@ -52,8 +52,8 @@ Product decisions taken while fixing are listed at the end.
 | M14 | Data location depends on the working directory / program folder | Still present | fixed | f791a77 | One data folder: MYUSERAPP_DATA_ROOT, else data_root.txt next to the program, else %ProgramData%\MyUserApp (shared by all Windows users). On first start the old users/reports/options and ReportImages are copied there from the working directory or program folder (nothing deleted, runs once, user told). Unwritable folder → warning at start. |
 | R3-H1 | Photos stored by absolute path in the program folder | Still present | fixed | f791a77 | Photo paths inside the data folder are stored relative to it; old absolute ReportImages paths are remapped to the migrated copy. Missing pictures are listed when a report opens; their circles and status stay. |
 | H7 | One undecodable image makes Save crash | Changed | fixed | 4d2a0c1 | An undecodable picture is skipped and listed with the reason in the one completion message; the others are exported. |
-| H1 | Combined report groups by type | Fixed (main trigger) | pending | | residual: two (R) reports, first wins |
-| H2 | Combined report never works with default side names | Fixed for new installs | pending | | residual: old `Left`/`Right` options |
+| H1 | Combined report groups by type | Fixed (main trigger) | fixed | 8302464 | Residual fixed: when two reports of the same side match, the newest is used and the user is told which. |
+| H2 | Combined report never works with default side names | Fixed for new installs | fixed | 8302464 | Residual fixed: the side is read as L/R, Left/Right or the Hebrew names (and from the report name when the field is empty). |
 | M15 | No global exception handling and no logging | Still present | fixed | 8302464 | App hooks DispatcherUnhandledException (logged, message says unsaved work is still open, app keeps running), TaskScheduler.UnobservedTaskException and AppDomain.UnhandledException; all go to the app log. async void handlers catch and log. |
 | M10 | Closing with unsaved changes asks twice | Still present | fixed | fb155af | After "No" the editor is back to the saved state, so it is not dirty and a second close doesn't ask. |
 | M3 | UI selection state saved and changes export colours | Still present | fixed | fb155af, 4d2a0c1 | Selection not saved; exports draw circles in the author's colour (the selected one too). Test: `M3_ExportedColour_IsTheAuthorColour_EvenWhenSelected`. |
@@ -85,14 +85,14 @@ Product decisions taken while fixing are listed at the end.
 | L1 | Thumbnails decode at full resolution | Worse | fixed | 8302464 | See R4-M5. |
 | L2 | Thumbnail converter throws on a corrupt image | Fixed | was fixed | | |
 | R3-L4 | Timestamps from the local clock | Still present | fixed | 2fcccf4 | Start-up warns when the computer clock is behind the newest saved report. Stored times stay local with their UTC offset (System.Text.Json writes it), so they are unambiguous. |
-| L10 | Build warnings | Worse | pending | | |
+| L10 | Build warnings | Worse | partly | (this) | CS0105, CS1998 and CS0618 fixed; nullable annotations added where they are certain (events, ICommand signatures, optional null parameters): 471 → 409 warnings (about 205 unique, all nullable warnings in code written before nullable checking). The rest need a look at each place; TreatWarningsAsErrors is not turned on. |
 | R2-L9 | Default Test Date uses the culture's calendar | Still present | fixed | ce22530 | Default Test Date written with the invariant (Gregorian) calendar, ISO yyyy-MM-dd. |
 | R2-L2 | Look-alike user names accepted | Still present | fixed | 2fcccf4 | New user names are normalised (NFKC, invisible characters removed, spaces collapsed), limited to letters, digits, spaces and . _ -, and compared in that form (look-alikes refused). |
 | R2-L11 | Light theme has no selection colours | Still present | fixed | 2fcccf4 | Light theme defines the selection colours like the dark theme. |
 | L5 | Admin input validation | Still present | fixed | 85f0531 | Options: trimmed, blank refused, duplicates found case-insensitively (ce22530). Admin panel: the Add buttons and Add User stay disabled for blank or whitespace input. |
 | L9 | Role checks case-sensitive | Still present | fixed | 85f0531 | UserService.SameName (case and spaces ignored) used for every role check: editor, Hub roles, report list, login. |
 | R3-L3 | Exported images lose colour profile and capture time | Still present | fixed | 2fcccf4 | Photos are decoded into sRGB (their ICC profile is applied); exported JPEGs carry the source EXIF block with the orientation set to upright. |
-| R2-L7 | Misleading export error for long names | Still present | partly | 4d2a0c1 | Folder names are capped at 60 characters and errors say "the file or folder name is too long". Option length is not limited when an option is added. |
+| R2-L7 | Misleading export error for long names | Still present | fixed | 4d2a0c1, (this) | Also: option values longer than 60 characters are refused when they are added (with a message). |
 | L8 | "Save complete" box asks a question | Still present | fixed | 4d2a0c1 | The completion box says what was saved and exported where ("2 of 3 picture(s) exported ... Folder: ...") and lists what was not, with reasons. |
 | L3 | Rotation not saved but marks dirty | Still present | fixed | fb155af | Rotation is a view setting: no longer an unsaved change (it is still not saved, as before). |
 | L4 | Native handle churn, undisposed editors | Worse | fixed | a2d829b, 85f0531 | Replaced editors disposed at once (a2d829b); one cached colour filter per editor, disposed with it; SessionOptions disposed (R4-L5). |
@@ -122,10 +122,10 @@ Product decisions taken while fixing are listed at the end.
 | D3 | Six unused converters | fixed | 85f0531 | All unused converters deleted (the six of D3 plus AuthorToBrush and three SelectedTo* converters). |
 | D4 | Two `ImageItemModel` classes | fixed | 8302464 | The unused Models/ImageItemModel.cs removed. |
 | D5 | Add/Remove per option list | fixed | ce22530 | One AddOption/RemoveOption for every option list. |
-| D6 | Same property-setter body | pending | | |
-| D7 | Image sort order twice | pending | | |
-| D8 | Loading options into combo boxes | pending | | |
-| — | `.dcm`/`.dicom` test in 12 places | pending |  | `PictureRenderer.IsDicom` is the app's one copy (the editor's 10 copies removed with D2); the detector keeps its own `FodPicture.IsDicomPath`. Converter: with R4-M5. |
+| D6 | Same property-setter body | fixed | (this) | BaseViewModel.SetField(ref, value) for the plain setters (12); the editor's report fields share SetReportField and brightness/contrast share Adjust. |
+| D7 | Image sort order twice | fixed | (this) | One ImageOrder (Rank, Sort, Codes) used by Report Entry, the editor and the Excel cell map. |
+| D8 | Loading options into combo boxes | left as is |  | Each screen fills its lists in a few one-line assignments from OptionsService; the report rates it minor (leave or share), so it is left. |
+| — | `.dcm`/`.dicom` test in 12 places | fixed | (this) | One rule: PictureRenderer.IsDicom calls the new public FodDetector.IsDicomPath (FodPicture's rule), so the app and the detector always agree; the existing FodDetector API is unchanged. |
 
 ## Code quality (section 5)
 
@@ -140,7 +140,7 @@ Product decisions taken while fixing are listed at the end.
 | `FodDetector` lock can't be cancelled while waiting | fixed | c970ff7 | The gate is a SemaphoreSlim and waits with the caller's token. |
 | Warm-up failure not shown | fixed | c970ff7 | A failed warm-up shows on the Detect button ("Detect FOD (unavailable)") with the reason in its tooltip (R4-L1). |
 | Magic numbers | fixed | 85f0531 | Editor pointer thresholds named in EditorInteraction; thumbnail width, editor photo cap and disk threshold are named constants; detector values are in fod_deploy.json. |
-| Naming and hygiene (CS0105, CS1998, CS0618, size of the editor view model) | pending | | |
+| Naming and hygiene (CS0105, CS1998, CS0618, size of the editor view model) | fixed | (this) | CS0105 and CS1998 gone (85f0531/8302464); obsolete SKMatrix.PostConcat(ref) replaced; the editor view model split into ImageEditorViewModel.cs (state, load, save), .Interaction.cs, .Detection.cs and .Export.cs. Comments are not translated. |
 
 ## Product decisions
 

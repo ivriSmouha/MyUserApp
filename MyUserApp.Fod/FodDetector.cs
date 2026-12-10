@@ -154,6 +154,9 @@ namespace MyUserApp.Fod
         /// </summary>
         public static string? Problem { get; private set; }
 
+        /// <summary>True for the file extensions read as DICOM (.dcm, .dicom): the one copy of this rule, used by the app too.</summary>
+        public static bool IsDicomPath(string path) => FodPicture.IsDicomPath(path ?? "");
+
         // ---- internals ----
 
         /// <summary>The engine, loaded from the default settings on first use (caller holds Gate).</summary>

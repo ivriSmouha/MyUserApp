@@ -173,7 +173,7 @@ namespace MyUserApp.Services
         /// folder); report photos from every "ReportImages" folder among them. Nothing is moved or deleted: the old files
         /// stay. Returns a message for the user, or null when there was nothing to migrate. Never throws.
         /// </summary>
-        public static string MigrateLegacyData(IEnumerable<string> legacyFolders = null) => MigrateInto(DataRoot, legacyFolders);
+        public static string MigrateLegacyData(IEnumerable<string>? legacyFolders = null) => MigrateInto(DataRoot, legacyFolders);
 
         /// <summary><see cref="MigrateLegacyData"/> into a given folder (the tests use their own).</summary>
         internal static string MigrateInto(string root, IEnumerable<string> legacyFolders)

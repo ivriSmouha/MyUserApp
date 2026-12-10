@@ -18,7 +18,7 @@ namespace MyUserApp.ViewModels.Commands
 
         /// <param name="adjustedBy">The user making the change (recorded on AI circles only).</param>
         public ChangeAnnotationGeometryCommand(AnnotationModel annotation, (double X, double Y, double R) before, (double X, double Y, double R) after,
-                                               string adjustedBy = null)
+                                               string? adjustedBy = null)
         {
             _annotation = annotation;
             _before = before;

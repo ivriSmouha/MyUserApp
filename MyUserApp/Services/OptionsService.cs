@@ -74,11 +74,20 @@ namespace MyUserApp.Services
             }
         }
 
+        /// <summary>Longest option value accepted (R2-L7).</summary>
+        public const int MaxOptionLength = 60;
+
         /// <summary>Adds a trimmed value unless it is blank or already listed (case ignored, L5). D5: one method for every list.</summary>
         private bool AddOption(ObservableCollection<string> list, string value)
         {
             if (string.IsNullOrWhiteSpace(value)) return false;
             value = value.Trim();
+            // R2-L7: option values become part of report and folder names; say so here instead of failing at export
+            if (value.Length > MaxOptionLength)
+            {
+                System.Windows.MessageBox.Show($"An option can have at most {MaxOptionLength} characters (this one has {value.Length}).", "Too long");
+                return false;
+            }
             if (list.Any(v => string.Equals(v, value, StringComparison.OrdinalIgnoreCase))) return false;
             list.Add(value);
             return SaveOptions();

@@ -15,7 +15,7 @@ namespace MyUserApp.Services
         public static string Folder => Path.Combine(AppPaths.DataRoot, "audit");
         public static string CurrentFile => Path.Combine(Folder, $"audit-{DateTime.UtcNow:yyyy}.jsonl");
 
-        public static void Write(string user, string action, Guid? reportId = null, string detail = null)
+        public static void Write(string user, string action, Guid? reportId = null, string? detail = null)
         {
             try
             {

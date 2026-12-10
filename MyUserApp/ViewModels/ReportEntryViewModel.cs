@@ -64,19 +64,19 @@ namespace MyUserApp.ViewModels
 
         private string _selectedAircraftSide;
 
-        public string SelectedAircraftSide { get => _selectedAircraftSide; set { _selectedAircraftSide = value; OnPropertyChanged(); } }
+        public string SelectedAircraftSide { get => _selectedAircraftSide; set => SetField(ref _selectedAircraftSide, value); }
 
 
 
         private string _selectedReason;
 
-        public string SelectedReason { get => _selectedReason; set { _selectedReason = value; OnPropertyChanged(); } }
+        public string SelectedReason { get => _selectedReason; set => SetField(ref _selectedReason, value); }
 
 
 
         private string _selectedTestDate;
 
-        public string SelectedTestDate { get => _selectedTestDate; set { _selectedTestDate = value; OnPropertyChanged(); } }
+        public string SelectedTestDate { get => _selectedTestDate; set => SetField(ref _selectedTestDate, value); }
 
 
 
@@ -88,7 +88,7 @@ namespace MyUserApp.ViewModels
 
         private string _selectedVerifier;
 
-        public string SelectedVerifier { get => _selectedVerifier; set { _selectedVerifier = value; OnPropertyChanged(); } }
+        public string SelectedVerifier { get => _selectedVerifier; set => SetField(ref _selectedVerifier, value); }
 
 
 
@@ -126,7 +126,7 @@ namespace MyUserApp.ViewModels
 
         /// </summary>
 
-        public event Action<InspectionReportModel> OnReportSubmitted;
+        public event Action<InspectionReportModel>? OnReportSubmitted;
 
 
 
@@ -136,7 +136,7 @@ namespace MyUserApp.ViewModels
 
         /// </summary>
 
-        public event Action OnCancelled;
+        public event Action? OnCancelled;
 
 
 
@@ -146,7 +146,7 @@ namespace MyUserApp.ViewModels
 
         /// </summary>
 
-        public event Action OnLogoutRequested;
+        public event Action? OnLogoutRequested;
 
         #endregion
 
@@ -243,34 +243,7 @@ namespace MyUserApp.ViewModels
 
                 // מיון הרשימה לפי הלוגיקה המבוקשת
 
-                var sortedPaths = allPaths.OrderBy(path =>
-
-                {
-
-                    string fileName = Path.GetFileNameWithoutExtension(path).ToUpper();
-
-
-
-                    // חילוץ החלק של המספר/אות (למשל מ-"R11A" נוציא "11A")
-
-                    // הנחה: השם מתחיל ב-R או L ואחריו הקוד
-
-                    string code = fileName.Length > 1 ? fileName.Substring(1) : fileName;
-
-
-
-
-
-                    int index = CustomOrder.IndexOf(code);
-
-
-
-                    // אם הקוד לא נמצא ברשימה, הוא יופיע בסוף (אינדקס גבוה)
-
-                    return index == -1 ? int.MaxValue : index;
-
-                })
-
+                var sortedPaths = allPaths.OrderBy(ImageOrder.Rank)     // D7: one sort order
                 .ThenBy(path => path) // מיון משני לפי השם המלא למקרה של כפילויות
 
                 .ToList();
@@ -319,15 +292,7 @@ namespace MyUserApp.ViewModels
 
         //and the numbers in eich ather
 
-        private static readonly List<string> CustomOrder = new List<string>
 
-        {
-
-            "7", "8", "9", "10", "11", "11A", "12", "12A", "13", "14", "15", "16",
-
-            "17H", "18H", "17", "18", "19", "20", "21H", "22H", "21", "22"
-
-        };
 
 
 

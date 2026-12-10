@@ -7,7 +7,7 @@ namespace MyUserApp.Services
     /// <summary>A data file could not be saved; <see cref="Exception.Message"/> is written for the user.</summary>
     public sealed class DataSaveException : Exception
     {
-        public DataSaveException(string message, Exception inner = null) : base(message, inner) { }
+        public DataSaveException(string message, Exception? inner = null) : base(message, inner) { }
     }
 
     /// <summary>
@@ -87,7 +87,7 @@ namespace MyUserApp.Services
         /// Reads a JSON file. <paramref name="validate"/> may reject a parsed value (return the reason) so the backup is
         /// tried instead. Never throws.
         /// </summary>
-        public static LoadResult<T> Load<T>(string path, Func<T, string> validate = null) where T : class
+        public static LoadResult<T> Load<T>(string path, Func<T, string>? validate = null) where T : class
         {
             string name = Path.GetFileName(path);
             string mainError = null;

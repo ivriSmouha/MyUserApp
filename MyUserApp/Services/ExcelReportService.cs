@@ -19,9 +19,9 @@ namespace MyUserApp.Services
 
         private static Dictionary<string, string> BuildMap()
         {
-            string[] parts = { "7", "8", "9", "10", "11", "11A", "12", "12A", "13", "14", "15", "16", "17H", "18H", "17", "18", "19", "20", "21H", "22H", "21", "22" };
+            var parts = ImageOrder.Codes;      // the template rows follow the report order (D7)
             var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            for (int i = 0; i < parts.Length; i++)
+            for (int i = 0; i < parts.Count; i++)
             {
                 map["L" + parts[i]] = "I" + (13 + i);
                 map["R" + parts[i]] = "D" + (13 + i);

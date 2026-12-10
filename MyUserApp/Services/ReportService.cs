@@ -310,27 +310,5 @@ namespace MyUserApp.Services
             int verifierCount = _allReports.Count(r => UserService.SameName(r.VerifierName, username));
             return (inspectorCount, verifierCount);
         }
-
-        /// <summary>
-        /// Reassigns all projects from an old user to a new user directly in memory and saves to disk.
-        /// </summary>
-        public bool ReassignProjects(string oldUsername, string newUsername)
-        {
-            bool changesMade = false;
-            foreach (var report in _allReports)
-            {
-                if (UserService.SameName(report.InspectorName, oldUsername))
-                {
-                    report.InspectorName = newUsername;
-                    changesMade = true;
-                }
-                if (UserService.SameName(report.VerifierName, oldUsername))
-                {
-                    report.VerifierName = newUsername;
-                    changesMade = true;
-                }
-            }
-            return !changesMade || SaveReports();
-        }
     }
 }

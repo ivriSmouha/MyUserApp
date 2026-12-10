@@ -20,7 +20,7 @@ namespace MyUserApp.ViewModels
         /// This event is wired to the CommandManager's RequerySuggested event,
         /// which automatically detects conditions like focus changes in the UI.
         /// </summary>
-        public event EventHandler CanExecuteChanged
+        public event EventHandler? CanExecuteChanged
         {
             add { CommandManager.RequerySuggested += value; }
             remove { CommandManager.RequerySuggested -= value; }
@@ -31,7 +31,7 @@ namespace MyUserApp.ViewModels
         /// </summary>
         /// <param name="execute">The execution logic.</param>
         /// <param name="canExecute">The execution status logic.</param>
-        public RelayCommand(Action<object> execute, Predicate<object> canExecute = null)
+        public RelayCommand(Action<object> execute, Predicate<object>? canExecute = null)
         {
             _execute = execute ?? throw new ArgumentNullException(nameof(execute));
             _canExecute = canExecute;
@@ -42,7 +42,7 @@ namespace MyUserApp.ViewModels
         /// </summary>
         /// <param name="parameter">Data used by the command. Can be null.</param>
         /// <returns>true if this command can be executed; otherwise, false.</returns>
-        public bool CanExecute(object parameter)
+        public bool CanExecute(object? parameter)
         {
             return _canExecute == null || _canExecute(parameter);
         }
@@ -51,7 +51,7 @@ namespace MyUserApp.ViewModels
         /// Defines the method to be called when the command is invoked.
         /// </summary>
         /// <param name="parameter">Data used by the command. Can be null.</param>
-        public void Execute(object parameter)
+        public void Execute(object? parameter)
         {
             _execute(parameter);
         }

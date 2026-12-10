@@ -15,7 +15,7 @@ namespace MyUserApp.ViewModels
         public string Username
         {
             get => _username;
-            set { _username = value; OnPropertyChanged(); }
+            set => SetField(ref _username, value);
         }
 
         /// <summary>
@@ -25,7 +25,7 @@ namespace MyUserApp.ViewModels
         public string Password
         {
             get => _password;
-            set { _password = value; OnPropertyChanged(); }
+            set => SetField(ref _password, value);
         }
 
         /// <summary>

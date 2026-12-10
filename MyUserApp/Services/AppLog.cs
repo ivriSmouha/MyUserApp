@@ -11,8 +11,8 @@ namespace MyUserApp.Services
     {
         private static readonly object Gate = new object();
 
-        public static void Error(string what, Exception ex = null) => Write("ERROR", what, ex);
-        public static void Warn(string what, Exception ex = null) => Write("WARN", what, ex);
+        public static void Error(string what, Exception? ex = null) => Write("ERROR", what, ex);
+        public static void Warn(string what, Exception? ex = null) => Write("WARN", what, ex);
         public static void Info(string what) => Write("INFO", what, null);
 
         /// <summary>The current log file (for messages that tell the user where the details are).</summary>
