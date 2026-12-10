@@ -99,7 +99,7 @@ Product decisions taken while fixing are listed at the end.
 | R2-L1 | Ghost selection after Undo destroys Redo | Still present | fixed | 85f0531 | Undo/Redo drop a selection whose circle is gone; Delete ignores a ghost selection, so Redo survives. |
 | R2-L4 | Report creator opened as Inspector | Still present | fixed | 85f0531 | After Submit the creator opens the report in the role it gives them (inspector, verifier or both); a creator who is not assigned goes to the Hub with a message. |
 | L6 | Dead and unfinished code | Worse | fixed | 85f0531 | Removed: ImageExportService, MockAnnotationService, 10 unused converters, DashboardViewModel, the editor's Excel copy and unused user list, Models/ImageItemModel (GetOrCreateReportImageFolder was already gone); stale Compile Remove entries dropped. |
-| R3-L2 | Trailing colons in Hebrew PDF labels | Not re-tested | pending | | |
+| R3-L2 | Trailing colons in Hebrew PDF labels | Not re-tested | not changed |  | Not re-tested in round 4, so outside the brief; needs a check of a real Hebrew PDF (product decision 32). |
 | L7 | Deleting a project leaves its folders | Still present | fixed | 2fcccf4 | Deleting permanently sends the report's picture folders (unless another report uses them) and its export folder to the Recycle Bin; a copy of the record stays in deleted-reports\. |
 | R2-L5 | Hub "Next" past the end | Still present | fixed | 85f0531 | Hub Next/Previous only move inside the list; the index is clamped before use. |
 | R2-L6 | Two queued Submit commands create two reports | Still present | fixed | 8302464 | Submit ignores a second click while one runs. |
@@ -178,3 +178,12 @@ Each was taken as the safest user-preserving option; the Command Center or the u
 30. **Audit log** is added; a signed/locked report state is **not** added (it would block edits; a product decision for the users).
 31. **User names:** letters (any script), digits, spaces and . _ - (max 40), normalised; existing names are not changed.
 32. **R3-L2** (trailing colons in the Hebrew PDF labels) was "Not re-tested" in round 4 and is outside the brief; not changed. It needs a look at a real PDF with a Hebrew reader.
+
+## Final test run (commit 0ada25b, Release build, 0 errors, 409 warnings)
+
+| Suite | DirectML (GPU) | Forced CPU (`FOD_PROVIDER=cpu`) |
+|---|---|---|
+| MyUserApp.Tests | 148 / 148 | 148 / 148 |
+| MyUserApp.Fod.Tests (NDEX parity, DICOM round trip, API) | 72 / 72 (5 m 49 s) | 72 / 72 (6 m 53 s) |
+
+Progress notes after each group are kept in this file (with commit ids) instead of being sent as messages.
