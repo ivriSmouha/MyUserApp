@@ -18,9 +18,9 @@ Product decisions taken while fixing are listed at the end.
 | D2 | Render + draw + write JPG block copied three times | fixed | 4d2a0c1 | `PictureRenderer` (load, colour filter, compose + JPEG) and `ReportExporter` (names, per-picture export, report folder) replace the three copies. |
 | R4-L4 | Export file names collide; writer doesn't truncate | fixed | 4d2a0c1 | Unique names per export (`L7_dcm.jpg`/`L7_jpg.jpg` when two pictures share a name); every file written to a temp name and moved over the target (no tail of an older, longer file). |
 | R4-H4 / H4 | Switching pictures quickly shows the wrong picture | fixed | a2d829b | Load token + captured path: a stale load is dropped and its bitmap freed; the screen is blank (never the previous picture) while a picture decodes; the detector gets the selected picture's file. A picture that can't be shown is named in the status line (no box), its circles kept. Tests: `ImageLoadTests`. |
-| R4-H2 | Detector warnings and the CPU-fallback note don't reach the inspector | pending | | |
-| R4-M9 | One odd picture moves the detector to the CPU for the session | pending | | |
-| R4-M4 | Long detection: no progress, no cancel, blocks every picture, result can be lost | pending | | |
+| R4-H2 | Detector warnings and the CPU-fallback note don't reach the inspector | fixed | (this) | `FodDetector.Detect` returns `FodDetection` (still an `IReadOnlyList<FodCircle>`) with Warnings, Device, ProviderNote, SwitchedToCpu, Seconds; `FodCircle.Score`. The editor shows warnings (⚠) under the result line, says once in plain words when the GPU is given up, keeps the notes with the report (`AiNotesByImage`) so a reviewer sees them, and shows a selected AI circle's score. Tests: `DetectionTests.R4H2_*`, `RobustnessTests.R4H2_*`. |
+| R4-M9 | One odd picture moves the detector to the CPU for the session | fixed | (this) | Pictures under 384 px a side get `FodInputException` ("too small for FOD detection") before inference. A GPU failure is retried on separate CPU sessions; the GPU is given up only if the CPU succeeds, otherwise the GPU stays and the picture gets a plain message. Test: `R4M9_TinyPicture_*`. |
+| R4-M4 | Long detection: no progress, no cancel, blocks every picture, result can be lost | fixed | (this) | Progress with elapsed time and estimate, a Cancel button (overlay and status area), the overlay only over the analysed picture, undo history per picture (a result that lands off screen is undoable there), Finish/close while running asks once (stop / keep working). The detector waits on a cancellable semaphore. Tests: `DetectionTests.R4M4_*`, `RobustnessTests.R4M4_*`. |
 | R2-H1 | `ProjectName` used as a folder name unchecked (`..`) | fixed | 4d2a0c1 | Export folders are named `<safe name> [<first 8 of ReportId>]` (invalid characters, trailing dots, "."/".." removed; 60 characters max) and checked to be inside the exports folder; the app no longer deletes whole folders. |
 | R2-H2 | Reports share one export folder | fixed | 4d2a0c1 | One export folder per report (ReportId in the name). The app deletes only files it wrote (manifest); the user's own files in the folder are kept. |
 | H5 | A corrupt or empty data file crashes the app; options silently reset | partly | ce22530 | Never crashes on a damaged, empty, wrong-shape, locked or read-only file: the backup is loaded, the damaged file is kept as `*.corrupt-<time>`, the user is told; options are never reset over a damaged file; a failed save shows a message and keeps the data in memory. Users are checked (nameless entries dropped, [Deleted User] never admin, always one real admin). Rest: start-up retry is a restart (the services are lazy and re-loadable). |
@@ -31,17 +31,17 @@ Product decisions taken while fixing are listed at the end.
 
 | ID | Issue | Status | Commit | Notes |
 |---|---|---|---|---|
-| R4-M1 | Detect again throws away adjusted AI circles | pending | | |
-| R4-M2 | A moved AI circle keeps no record of the adjustment | pending | | |
+| R4-M1 | Detect again throws away adjusted AI circles | fixed | (this) | Detect again replaces only untouched AI circles; adjusted ones are kept and a new alarm inside a kept circle is not added again; the result line says how many were kept. Test: `R4M1_DetectAgain_*`. |
+| R4-M2 | A moved AI circle keeps no record of the adjustment | fixed | (this) | Option 1: the circle stays AI/red, gets `AdjustedBy` (user) and `AiOriginal` (the detector's position), drawn dashed; undo removes the mark with the move. Saved in the report JSON and as an `AdjustedBy` attribute of EllipseAnnotation (non-Latin-1 names as character references); unchanged circles keep the vendor's exact bytes. Tests: `DetectionTests.R4M2_*`. |
 | R4-M3 | Hit area 23 % larger vertically; a press there resizes | pending | | |
 | R4-M5 | DICOM thumbnails rendered at full size on the UI thread | pending | | |
 | R4-M6 | Circles stored in a DICOM are invisible; re-saving duplicates them | pending | | |
-| R4-M7 | Wrong model file or bad settings: nonsense alarms, no warning | pending | | |
-| R4-M8 | ~4 GB (GPU) / ~9 GB (CPU) process memory | pending | | |
-| R4-L1 | Model and settings faults show raw technical messages | pending | | |
+| R4-M7 | Wrong model file or bad settings: nonsense alarms, no warning | fixed | (this) | `model_sha256` in fod_deploy.json (written by tools/export_onnx.py) checked at load; thr in (0,1), merge_mm, pixel_mm, display_radius_factor > 0, cpu_threads ≥ 0, execution_provider in auto/directml/cpu; anything else refuses to start with a plain sentence. Adapter mismatch was already a ProviderNote, now shown. Tests: `RobustnessTests.R4M7_*`. |
+| R4-M8 | ~4 GB (GPU) / ~9 GB (CPU) process memory | partly | (this) | CPU sessions run without the ONNX memory arena (memory is returned after each run; results unchanged, CPU parity tests pass). GPU memory and the effect on the station not measured here: manual check. |
+| R4-L1 | Model and settings faults show raw technical messages | fixed | (this) | Setup faults become `FodSetupException` with one sentence ("The FOD detector is not installed correctly (a model file is damaged...). Manual inspection is not affected. Contact support."), Hebrew + English in the box, technical text in the app log; the Detect button reads "Detect FOD (unavailable)" with the reason as tooltip, and still retries on click. Tests: `RobustnessTests.R4L1_*`. |
 | R4-L2 | Single export says "exported successfully" when it wrote nothing | fixed | 4d2a0c1 | Single export says success only when the file was written; otherwise it names the picture and the reason. |
 | R4-L3 | Compressed DICOM can't be opened; codec package not registered | pending | | |
-| R4-L5 | ONNX `SessionOptions` never disposed | pending | | |
+| R4-L5 | ONNX `SessionOptions` never disposed | fixed | (this) | SessionOptions are disposed once the sessions are created (DirectML and CPU). |
 
 ## Earlier issues (status in round 4 → now)
 
@@ -144,4 +144,20 @@ Product decisions taken while fixing are listed at the end.
 
 ## Product decisions
 
-(Filled in as the fixes land.)
+Each was taken as the safest user-preserving option; the Command Center or the users can overrule any of them.
+
+1. **Delete image (C2):** the image always leaves the report. Only the app's own copy (inside `ReportImages`) is deleted, to the Recycle Bin, and only when the report is saved; "No, don't save" brings the image back. A file anywhere else stays on disk with the note "Removed from the report; original file left in place: <path>". No extra confirmation.
+2. **Delete image no longer saves** the report's other pending edits (R2-M3); the editor saves only on Save / Save and Finish / "Yes" in the unsaved prompt.
+3. **Rotation is a view setting** (not saved, not an unsaved change) (L3).
+4. **Report name format** is "Type * Tail (Side)" everywhere (M7).
+5. **Damaged data files are never overwritten:** the app loads the `.bak`, keeps the damaged file as `.corrupt-<time>`, and tells the user; options defaults are used in memory but not written over a damaged file (R3-C1, H5).
+6. **Export folders** are named "<project name> [first 8 characters of the report ID]", one per report; earlier exports stay in their old folders. The app deletes only files listed in the folder's `.export-manifest.txt`; files the user put there are kept (R2-H1, R2-H2).
+7. **Name collisions in one export** keep the extension in the name: `L7_dcm.jpg`, `L7_jpg.jpg` (R4-L4).
+8. **Adjusted AI circles (R4-M2, option 1):** stay AI and red, drawn dashed, with `AdjustedBy` and the detector's original position; written to the DICOM as an `AdjustedBy` attribute.
+9. **Detect again (R4-M1)** keeps AI circles the inspector adjusted, replaces the untouched ones, and doesn't re-add an alarm inside a kept circle.
+10. **Detection while closing (R4-M4):** Finish/close asks once "Stop it and close?"; No keeps the editor open with the run going.
+11. **Detector warnings are saved with the report** (`AiNotesByImage`), so a reviewer sees them later (R4-H2).
+12. **Pictures smaller than 384 px a side** are refused by the detector with a plain message (R4-M9).
+13. **The detector refuses unvalidated settings or model files** (checksums in `fod_deploy.json`); manual inspection keeps working, the Detect button says "(unavailable)" and still retries on click (R4-M7, R4-L1).
+14. **Public detector API:** `Detect` now returns `FodDetection`, which is still an `IReadOnlyList<FodCircle>` (existing code compiles unchanged); setup faults are `FodSetupException` (wrapping the former `FileNotFoundException`), too-small pictures `FodInputException`.
+15. **Tests never touch the real Recycle Bin** (`RecycleBin.Override`).

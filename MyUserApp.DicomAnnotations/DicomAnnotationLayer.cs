@@ -13,7 +13,10 @@ namespace MyUserApp.DicomAnnotations
     /// <param name="Ry">Vertical half-axis.</param>
     /// <param name="RotationDeg">Rotation in degrees, as stored in the file.</param>
     /// <param name="Color">"R G B" (0-255), as stored in the file.</param>
-    public sealed record ImageEllipse(double Cx, double Cy, double Rx, double Ry, double RotationDeg = 0, string Color = "0 255 0");
+    /// <param name="AdjustedBy">Who moved or resized an AI circle; written as an attribute of EllipseAnnotation
+    /// (readers that don't know it, NDEX and the vendor viewer, ignore it). null: no attribute (the vendor's bytes).</param>
+    public sealed record ImageEllipse(double Cx, double Cy, double Rx, double Ry, double RotationDeg = 0, string Color = "0 255 0",
+                                      string? AdjustedBy = null);
 
     /// <summary>
     /// The Carestream INDUSTREX annotation layer that the FOD DICOMs carry: private creator (0033,0010) "CSH_NDT",
@@ -38,7 +41,8 @@ namespace MyUserApp.DicomAnnotations
         public static string EllipseXml(ImageEllipse e, int rows)
         {
             double yFile = rows - 1 - e.Cy;
-            return "<EllipseAnnotation>" +
+            string open = e.AdjustedBy == null ? "<EllipseAnnotation>" : $"<EllipseAnnotation AdjustedBy=\"{Attr(e.AdjustedBy)}\">";
+            return open +
                    $"<Color>{e.Color}</Color>" +
                    "<Linestyle>0</Linestyle>" +
                    "<Thickness>2.00</Thickness>" +
@@ -52,6 +56,30 @@ namespace MyUserApp.DicomAnnotations
         }
 
         static string F2(double v) => v.ToString("0.00", Inv);
+
+        /// <summary>
+        /// An XML attribute value that survives the layer's ISO-8859-1 encoding: markup characters escaped, characters
+        /// outside Latin-1 (Hebrew names) as numeric references.
+        /// </summary>
+        static string Attr(string text)
+        {
+            var sb = new StringBuilder();
+            foreach (char ch in text)
+            {
+                switch (ch)
+                {
+                    case '&': sb.Append("&amp;"); break;
+                    case '<': sb.Append("&lt;"); break;
+                    case '>': sb.Append("&gt;"); break;
+                    case '"': sb.Append("&quot;"); break;
+                    default:
+                        if (ch > 0xFF || ch < 0x20) sb.Append("&#x").Append(((int)ch).ToString("X")).Append(';');
+                        else sb.Append(ch);
+                        break;
+                }
+            }
+            return sb.ToString();
+        }
 
         /// <summary>
         /// The new layer text: the existing layer's elements kept verbatim (inspector circles drawn in the vendor
@@ -143,7 +171,7 @@ namespace MyUserApp.DicomAnnotations
                 res.Add(new ImageEllipse(
                     double.Parse(pt[0], Inv), rows - 1 - double.Parse(pt[1], Inv),
                     Math.Abs(double.Parse(rad[0], Inv)), Math.Abs(double.Parse(rad[1], Inv)),
-                    rot, el.Element("Color")?.Value ?? ""));
+                    rot, el.Element("Color")?.Value ?? "", (string?)el.Attribute("AdjustedBy")));
             }
             return res;
         }

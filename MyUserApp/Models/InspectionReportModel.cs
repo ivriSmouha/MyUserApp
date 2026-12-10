@@ -80,6 +80,12 @@ namespace MyUserApp.Models
         /// </summary>
         public Dictionary<string, ImageAdjustmentModel> AdjustmentsByImage { get; set; } = new Dictionary<string, ImageAdjustmentModel>();
 
+        /// <summary>
+        /// What the last FOD detection of each image said (count, device, warnings such as "part not validated"), kept
+        /// with the report so a reviewer sees later how the AI circles were found (R4-H2).
+        /// </summary>
+        public Dictionary<string, List<string>> AiNotesByImage { get; set; } = new Dictionary<string, List<string>>();
+
         /// <summary>A deep copy (lists, dictionaries, circles and adjustments are new objects).</summary>
         public InspectionReportModel Clone() =>
             JsonSerializer.Deserialize<InspectionReportModel>(JsonSerializer.Serialize(this));
@@ -103,6 +109,7 @@ namespace MyUserApp.Models
             ImageStatuses = c.ImageStatuses;
             AnnotationsByImage = c.AnnotationsByImage;
             AdjustmentsByImage = c.AdjustmentsByImage;
+            AiNotesByImage = c.AiNotesByImage;
         }
 
         /// <summary>The one format of a report's display name (Report Entry and the editor both use it, M7).</summary>

@@ -44,6 +44,9 @@ namespace MyUserApp.Fod
             Settings = settings;
             foreach (var p in settings.ModelPaths)
                 if (!File.Exists(p)) throw new FileNotFoundException($"FOD model not found: {p}", p);
+            var wrong = settings.ModelsWithWrongChecksum();
+            if (wrong.Count > 0)
+                throw new InvalidDataException($"FOD model file differs from the validated one (checksum): {string.Join(", ", wrong)}");
             _modelNames = settings.Models.Select(m => Path.GetFileNameWithoutExtension(m)).ToList();
             _want = (provider ?? settings.ExecutionProvider ?? "auto").Trim().ToLowerInvariant();
             var sw = Stopwatch.StartNew();
@@ -52,7 +55,8 @@ namespace MyUserApp.Fod
                 try
                 {
                     var adapter = FodGpu.Pick(FodGpu.ListAdapters(), settings.GpuAdapter, out string? note);
-                    foreach (var p in settings.ModelPaths) _sessions.Add(new InferenceSession(p, DirectMlOptions(adapter.Index)));
+                    using (var so = DirectMlOptions(adapter.Index))      // R4-L5: options freed once the sessions exist
+                        foreach (var p in settings.ModelPaths) _sessions.Add(new InferenceSession(p, so));
                     Provider = "DirectML";
                     Adapter = adapter;
                     ProviderNote = note;
@@ -71,14 +75,32 @@ namespace MyUserApp.Fod
 
         void LoadCpu()
         {
-            foreach (var p in Settings.ModelPaths) _sessions.Add(new InferenceSession(p, CpuOptions()));
+            _sessions.AddRange(NewCpuSessions());
             Provider = "CPU";
             Adapter = null;
         }
 
+        List<InferenceSession> NewCpuSessions()
+        {
+            var list = new List<InferenceSession>();
+            try
+            {
+                using var so = CpuOptions();
+                foreach (var p in Settings.ModelPaths) list.Add(new InferenceSession(p, so));
+                return list;
+            }
+            catch
+            {
+                foreach (var s in list) s.Dispose();
+                throw;
+            }
+        }
+
         SessionOptions CpuOptions()
         {
-            var so = new SessionOptions { GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL };
+            // R4-M8: no memory arena on the CPU. The arena keeps the peak of every tile's buffers for the life of the
+            // process (about 9 GB after one detection); without it memory goes back after each run. Same results.
+            var so = new SessionOptions { GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL, EnableCpuMemArena = false };
             if (Settings.CpuThreads > 0) so.IntraOpNumThreads = Settings.CpuThreads;
             return so;
         }
@@ -98,17 +120,30 @@ namespace MyUserApp.Fod
         }
 
         /// <summary>Gives up the GPU after a DirectML failure ("auto" only) and reloads the models on the CPU.</summary>
-        void SwitchToCpu(string reason)
+        void SwitchToCpu(string reason, List<InferenceSession>? cpuSessions = null)
         {
             lock (_switch)
             {
                 DisposeSessions();
                 var sw = Stopwatch.StartNew();
-                LoadCpu();
+                if (cpuSessions != null)
+                {
+                    _sessions.AddRange(cpuSessions);
+                    Provider = "CPU";
+                    Adapter = null;
+                }
+                else LoadCpu();
                 LoadTime += sw.Elapsed;
                 ProviderNote = reason;
+                SwitchCount++;
             }
         }
+
+        /// <summary>How many times the engine gave up the GPU (0 or 1); lets the caller tell the user once.</summary>
+        public int SwitchCount { get; private set; }
+
+        /// <summary>Smallest picture side (full-size pixels) the detector takes: half a tile after halving (R4-M9).</summary>
+        public const int MinSide = Tile / 2;
 
         public static FodEngine LoadDefault() => new(FodSettings.Load(FodSettings.DefaultPath));
 
@@ -202,6 +237,9 @@ namespace MyUserApp.Fod
             var sw = Stopwatch.StartNew();
             timing ??= new FodTiming();
             bool cold = !IsWarm;
+            // R4-M9: a picture the networks can't take is the picture's problem, not the GPU's
+            if (width < MinSide || height < MinSide)
+                throw new FodInputException($"The picture is too small for FOD detection ({width} x {height} pixels; at least {MinSide} x {MinSide} are needed).");
             long t = FodTiming.Now;
             var img2 = FodPreprocessing.HalfSizeArea(dose, width, height, out int w2, out int h2);
             timing.Since("half_size", t);
@@ -214,8 +252,20 @@ namespace MyUserApp.Fod
             }
             catch (OnnxRuntimeException ex) when (UsesGpu && _want == "auto")
             {
-                SwitchToCpu("DirectML (GPU) failed, using the CPU: " + ex.Message);
-                heat = Heatmap(x, w2, h2, ct, timing);
+                // R4-M9: try the picture on separate CPU sessions first; the GPU is given up only when the CPU succeeds
+                // (then the GPU itself is the problem). If the CPU fails too, the picture is the problem: the GPU stays.
+                var cpu = NewCpuSessions();
+                try
+                {
+                    heat = Heatmap(cpu, x, w2, h2, ct, timing);
+                }
+                catch (Exception cpuEx)
+                {
+                    foreach (var c in cpu) c.Dispose();
+                    if (cpuEx is OperationCanceledException) throw;
+                    throw new FodInputException("The detector could not process this picture (" + cpuEx.Message + ").", ex);
+                }
+                SwitchToCpu("DirectML (GPU) failed, using the CPU: " + ex.Message, cpu);
             }
             IsWarm = true;
             double thr = threshold ?? Settings.Threshold;
@@ -232,10 +282,13 @@ namespace MyUserApp.Fod
         /// <summary>
         /// train_cnn.predict_heatmap for every model, then their mean. x is the [2, h, w] network input.
         /// </summary>
-        public float[] Heatmap(float[] x, int w, int h, CancellationToken ct = default, FodTiming? timing = null)
+        public float[] Heatmap(float[] x, int w, int h, CancellationToken ct = default, FodTiming? timing = null) =>
+            Heatmap(_sessions, x, w, h, ct, timing);
+
+        float[] Heatmap(IReadOnlyList<InferenceSession> sessions, float[] x, int w, int h, CancellationToken ct, FodTiming? timing)
         {
             timing ??= new FodTiming();
-            var perModel = _sessions.Select((s, i) => HeatmapOne(s, _modelNames[i], x, w, h, ct, timing)).ToList();
+            var perModel = sessions.Select((s, i) => HeatmapOne(s, _modelNames[i], x, w, h, ct, timing)).ToList();
             if (perModel.Count == 1) return perModel[0];
             long t = FodTiming.Now;
             var mean = new float[w * h];

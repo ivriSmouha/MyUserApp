@@ -11,6 +11,7 @@ namespace MyUserApp.Fod.Tests
     /// top alarms fall inside the inspector circles. Needs FOD_SAMPLES with 7L_test.dcm (or any file with circles).
     /// Runs on the GPU when DirectML is available (FOD_PROVIDER overrides).
     /// </summary>
+    [Collection(DetectorCollection.Name)]     // share FodDetector and FodLog.FolderOverride: never in parallel
     public class EndToEndTests
     {
         private readonly ITestOutputHelper _out;

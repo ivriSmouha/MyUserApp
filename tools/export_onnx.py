@@ -13,7 +13,7 @@ Each exported graph takes x [N, 2, H, W] float32 (the two clipped high-pass chan
 returns sigmoid(logits) [N, 1, H, W]: the heat map of one model. Flip test-time augmentation, tiling, model
 averaging, peaks and merging are done in C# exactly as predict_fod.py does them.
 """
-import sys, os, json, argparse, datetime
+import sys, os, json, argparse, datetime, hashlib
 
 sys.dont_write_bytecode = True          # keep the NDEX checkout untouched
 
@@ -79,10 +79,12 @@ def main():
                     'tta_batched: true = the 3 flips of a tile in one network call (faster), false = one call per flip '
                     '(same results; the log then times each flip). The provider and GPU actually used, and every '
                     'detection\'s step times, are logged to %LOCALAPPDATA%\\MyUserApp\\logs\\fod-YYYY-MM.jsonl. '
-                    'cpu_threads: 0 = ONNX Runtime default (one per physical core). '
+                    'model_sha256: SHA-256 of each model file; the detector refuses a model whose checksum differs '
+                    '(an install or copy mistake). cpu_threads: 0 = ONNX Runtime default (one per physical core). '
                     'tta false = 3x faster, not what NDEX validated. '
                     'NDEX deploy.json _comment: ' + deploy.get('_comment', ''),
         'models': models,
+        'model_sha256': {m: hashlib.sha256(open(os.path.join(a.out, m), 'rb').read()).hexdigest() for m in models},
         'thr': d['thr'],
         'merge_mm': d.get('merge_mm', 0),
         'pixel_mm': 0.1,

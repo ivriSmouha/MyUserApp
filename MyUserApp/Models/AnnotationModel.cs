@@ -34,6 +34,18 @@ namespace MyUserApp.Models
         /// </summary>
         public double Radius { get; set; }
 
+        /// <summary>AI circles: the detector's score (0-1, higher = more certain); null for hand-drawn circles.</summary>
+        public double? Score { get; set; }
+
+        /// <summary>
+        /// AI circles only: who moved or resized it (R4-M2). It stays an AI finding (red, author AI); the AI's own
+        /// position is kept in <see cref="AiOriginal"/>. null = as the detector placed it.
+        /// </summary>
+        public string AdjustedBy { get; set; }
+
+        /// <summary>Where the detector placed this circle before the inspector adjusted it (null when not adjusted).</summary>
+        public AiPosition AiOriginal { get; set; }
+
         // Private backing field for the IsSelected property.
         private bool _isSelected;
 
@@ -64,4 +76,7 @@ namespace MyUserApp.Models
             return c;
         }
     }
+
+    /// <summary>A circle position in the editor's relative coordinates (immutable, so copies may share it).</summary>
+    public sealed record AiPosition(double CenterX, double CenterY, double Radius);
 }

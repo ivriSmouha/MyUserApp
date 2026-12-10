@@ -263,12 +263,15 @@
         Focusable="True"/>
 
             <!-- חיווי טעינה (ProgressBar) שמופיע בזמן ריצת ה-AI -->
+            <!-- only over the picture being analysed (R4-M4); the other pictures stay usable -->
             <Grid Background="#80000000" 
-          Visibility="{Binding IsAiLoading, Converter={StaticResource BooleanToVisibilityConverter}}"
+          Visibility="{Binding IsAiOverlayVisible, Converter={StaticResource BooleanToVisibilityConverter}}"
           Panel.ZIndex="10">
                 <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
                     <ProgressBar IsIndeterminate="True" Width="200" Height="25" Margin="0,0,0,10"/>
-                    <TextBlock Text="מזהה FOD, אנא המתן... (Detecting FOD)" Foreground="White" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center"/>
+                    <TextBlock Text="מזהה FOD, אנא המתן..." Foreground="White" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center"/>
+                    <TextBlock Text="{Binding AiProgressText}" Foreground="White" FontSize="13" HorizontalAlignment="Center" Margin="0,4,0,8"/>
+                    <Button Content="Cancel detection" Command="{Binding CancelDetectCommand}" Style="{DynamicResource SecondaryButtonStyle}" HorizontalAlignment="Center"/>
                 </StackPanel>
             </Grid>
 
@@ -306,37 +309,59 @@
             </StackPanel>
 
             <!-- סרגל תחתון -->
-            <!-- short notes for the inspector (for example where a removed image's file was left) -->
-            <Border VerticalAlignment="Bottom" HorizontalAlignment="Left" Margin="10,10,10,40" Padding="6,3" Panel.ZIndex="5" CornerRadius="3"
-                    Background="#B0000000" MaxWidth="700">
-                <Border.Style>
-                    <Style TargetType="Border">
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding StatusNotice}" Value="">
-                                <Setter Property="Visibility" Value="Collapsed"/>
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </Border.Style>
-                <TextBlock Text="{Binding StatusNotice}" Foreground="#FFD54F" TextWrapping="Wrap" FontSize="12"/>
-            </Border>
-            <!-- result of the last FOD detection (count, time, warnings) -->
-            <Border VerticalAlignment="Bottom" HorizontalAlignment="Left" Margin="10" Padding="6,3" Panel.ZIndex="5" CornerRadius="3"
-                    Background="#B0000000" MaxWidth="700">
-                <Border.Style>
-                    <Style TargetType="Border">
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding AiStatusText}" Value="">
-                                <Setter Property="Visibility" Value="Collapsed"/>
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </Border.Style>
-                <TextBlock Text="{Binding AiStatusText}" Foreground="White" TextWrapping="Wrap" FontSize="12"/>
-            </Border>
+            <!-- notes for the inspector, bottom-left, stacked so they never overlap -->
+            <StackPanel VerticalAlignment="Bottom" HorizontalAlignment="Left" Margin="10" MaxWidth="700" Panel.ZIndex="5">
+                <!-- short notes (for example where a removed image's file was left) -->
+                <Border Padding="6,3" Margin="0,4,0,0" CornerRadius="3" Background="#B0000000">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding StatusNotice}" Value="">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <TextBlock Text="{Binding StatusNotice}" Foreground="#FFD54F" TextWrapping="Wrap" FontSize="12"/>
+                </Border>
+                <!-- the selected AI circle: score, adjusted by -->
+                <Border Padding="6,3" Margin="0,4,0,0" CornerRadius="3" Background="#B0000000">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding SelectedAnnotationInfo}" Value="">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <TextBlock Text="{Binding SelectedAnnotationInfo}" Foreground="#FF8A80" TextWrapping="Wrap" FontSize="12"/>
+                </Border>
+                <!-- a detection running: progress and Cancel (other pictures stay usable) -->
+                <Border Padding="6,3" Margin="0,4,0,0" CornerRadius="3" Background="#B0000000"
+                        Visibility="{Binding IsAiLoading, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="{Binding AiProgressText}" Foreground="White" FontSize="12" VerticalAlignment="Center"/>
+                        <Button Content="Cancel" Command="{Binding CancelDetectCommand}" Margin="8,0,0,0" Style="{DynamicResource SecondaryButtonStyle}"/>
+                    </StackPanel>
+                </Border>
+                <!-- result of the last FOD detection of this picture (count, time, device, warnings) -->
+                <Border Padding="6,3" Margin="0,4,0,0" CornerRadius="3" Background="#B0000000">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding AiStatusText}" Value="">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <TextBlock Text="{Binding AiStatusText}" Foreground="#FFE0B2" TextWrapping="Wrap" FontSize="12"/>
+                </Border>
+            </StackPanel>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom" HorizontalAlignment="Right" Margin="10" Panel.ZIndex="5">
-                <Button Content="Detect FOD" Command="{Binding RunAiAnalysisCommand}" Style="{DynamicResource SecondaryButtonStyle}"
-                        ToolTip="Run the NDEX FOD detector on the picture on screen (DICOM only). Alarms are drawn as red AI circles with their score; a new run replaces the previous AI circles."/>
+                <Button Content="{Binding DetectButtonText}" Command="{Binding RunAiAnalysisCommand}" Style="{DynamicResource SecondaryButtonStyle}"
+                        ToolTip="{Binding DetectButtonToolTip}"/>
                 <Button Command="{Binding SaveOnlyCommand}" Margin="10,0,0,0" Style="{StaticResource SaveButtonStyle}" ToolTip="Save all changes and export the full report."/>
                 <Button Content="Save and Finish" Command="{Binding FinishEditingCommand}" Margin="10,0,0,0" Style="{StaticResource PrimaryActionButtonStyle}" ToolTip="Save all changes, export, and return to the project hub."/>
             </StackPanel>

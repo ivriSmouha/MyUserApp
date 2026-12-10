@@ -7,8 +7,12 @@ using MyUserApp.Models;
 
 namespace MyUserApp.Services
 {
-    /// <summary>A detection for the editor: the AI circles to draw, how long it took and where it ran.</summary>
-    public sealed record EditorDetection(List<AnnotationModel> Annotations, double Seconds, string Device);
+    /// <summary>
+    /// A detection for the editor: the AI circles to draw, how long it took, where it ran, the picture size, and what
+    /// the inspector should know (warnings; why the GPU is not used; whether it was given up during this run).
+    /// </summary>
+    public sealed record EditorDetection(List<AnnotationModel> Annotations, double Seconds, string Device, int Width, int Height,
+                                         IReadOnlyList<string> Warnings, string? ProviderNote, bool SwitchedToCpu);
 
     /// <summary>
     /// The app's AI service: hands the DICOM picture to the FOD detector (<see cref="FodDetector"/>), off the UI
@@ -20,6 +24,12 @@ namespace MyUserApp.Services
         public static FodDetectionService Instance { get; } = new FodDetectionService();
 
         private FodDetectionService() { }
+
+        /// <summary>Why the detector can't be used (one sentence for the user), or null (R4-L1).</summary>
+        public string? Problem => FodDetector.Problem;
+
+        /// <summary>"GPU", "CPU", or "" before the models are loaded.</summary>
+        public string Device => FodDetector.Device;
 
         /// <summary>Starts loading the detector in the background (call when the app starts).</summary>
         public Task WarmUpAsync() => FodDetector.WarmUpInBackground();
@@ -34,10 +44,11 @@ namespace MyUserApp.Services
             {
                 var sw = Stopwatch.StartNew();
                 var dicom = loaded ?? DicomFile.Open(imagePath);
-                var circles = FodDetector.Detect(dicom, ct);
+                var detection = FodDetector.Detect(dicom, ct);
                 int width = dicom.Dataset.GetSingleValue<ushort>(DicomTag.Columns);
                 int height = dicom.Dataset.GetSingleValue<ushort>(DicomTag.Rows);
-                return new EditorDetection(ToAnnotations(circles, width, height), sw.Elapsed.TotalSeconds, FodDetector.Device);
+                return new EditorDetection(ToAnnotations(detection, width, height), sw.Elapsed.TotalSeconds, detection.Device, width, height,
+                                           detection.Warnings, detection.ProviderNote, detection.SwitchedToCpu);
             }, ct);
         }
 
@@ -50,7 +61,7 @@ namespace MyUserApp.Services
             return circles.Select(c =>
             {
                 var (cx, cy, r) = CircleGeometry.ToRelative(c.X, c.Y, c.R, width, height);
-                return new AnnotationModel { Author = AuthorType.AI, CenterX = cx, CenterY = cy, Radius = r };
+                return new AnnotationModel { Author = AuthorType.AI, CenterX = cx, CenterY = cy, Radius = r, Score = Math.Round(c.Score, 3) };
             }).ToList();
         }
 
@@ -61,7 +72,8 @@ namespace MyUserApp.Services
         /// </summary>
         public static List<ImageEllipse> ToEllipses(IEnumerable<AnnotationModel> annotations, int width, int height)
         {
-            return annotations.Select(a => CircleGeometry.ToImageEllipse(a.CenterX, a.CenterY, a.Radius, width, height, ColorOf(a.Author))).ToList();
+            return annotations.Select(a => CircleGeometry.ToImageEllipse(a.CenterX, a.CenterY, a.Radius, width, height, ColorOf(a.Author))
+                                             with { AdjustedBy = a.Author == AuthorType.AI ? a.AdjustedBy : null }).ToList();
         }
 
         public static string ColorOf(AuthorType author) => author switch

@@ -1,4 +1,5 @@
 ﻿using Microsoft.Win32;
+using MyUserApp.Fod;
 using MyUserApp.Models;
 using MyUserApp.Services;
 using MyUserApp.ViewModels.Commands;
@@ -10,7 +11,6 @@ using Spire.Xls;       // להמרה ל-PDF
 using System.Diagnostics; // לפתיחת הקובץ במחשב
 using System.Windows;
 using FellowOakDicom;
-using MyUserApp.Models;
 using MyUserApp.DicomAnnotations;
 
 using System.Windows.Input; // Added for Cursor support
@@ -40,9 +40,26 @@ namespace MyUserApp.ViewModels
         public float LastCanvasWidth => _lastCanvasInfo.Width;
         public float LastCanvasHeight => _lastCanvasInfo.Height;
 
-        // Undo/Redo stacks
-        private readonly Stack<IUndoableCommand> _undoStack = new Stack<IUndoableCommand>();
-        private readonly Stack<IUndoableCommand> _redoStack = new Stack<IUndoableCommand>();
+        // Undo/redo history, one per picture (R4-M4): switching pictures keeps each picture's history, and a detection
+        // that ends while another picture is open is still undoable on its own picture.
+        private readonly Dictionary<string, (Stack<IUndoableCommand> Undo, Stack<IUndoableCommand> Redo)> _history = new();
+        private string _historyKey = "";        // the picture whose history Undo/Redo use (the one on screen)
+        private (Stack<IUndoableCommand> Undo, Stack<IUndoableCommand> Redo) HistoryOf(string path)
+        {
+            path ??= "";
+            if (!_history.TryGetValue(path, out var h)) _history[path] = h = (new Stack<IUndoableCommand>(), new Stack<IUndoableCommand>());
+            return h;
+        }
+        private Stack<IUndoableCommand> UndoStack => HistoryOf(_historyKey).Undo;
+        private Stack<IUndoableCommand> RedoStack => HistoryOf(_historyKey).Redo;
+
+        // FOD detection in progress (R4-M4)
+        private CancellationTokenSource _detectCts;
+        private string _detectingPath;
+        private System.Windows.Threading.DispatcherTimer _detectTimer;
+        private DateTime _detectStarted;
+        private string _detectEstimate = "";
+        private readonly string _userName;
 
         // In-memory collections for the current editing session (copies, see above)
         private readonly Dictionary<string, ObservableCollection<AnnotationModel>> _sessionAnnotations = new Dictionary<string, ObservableCollection<AnnotationModel>>();
@@ -119,6 +136,7 @@ namespace MyUserApp.ViewModels
                 _selectedImage = value;
 
                 OnPropertyChanged();
+                OnPropertyChanged(nameof(IsAiOverlayVisible));
                 // שימי לב: כל שאר הפונקציות שקוראות כאן (כמו LoadImageForEditingAsync) 
                 // יצטרכו עכשיו להשתמש ב-_selectedImage.FilePath במקום ב-_selectedImage עצמו
                 _ = LoadImageForEditingAsync();
@@ -128,7 +146,23 @@ namespace MyUserApp.ViewModels
         /// The currently selected annotation.
         /// </summary>
         private AnnotationModel _selectedAnnotation;
-        public AnnotationModel SelectedAnnotation { get => _selectedAnnotation; private set { if (_selectedAnnotation != null) _selectedAnnotation.IsSelected = false; _selectedAnnotation = value; if (_selectedAnnotation != null) _selectedAnnotation.IsSelected = true; OnPropertyChanged(); ((RelayCommand)DeleteAnnotationCommand).RaiseCanExecuteChanged(); InvalidateCanvas(); } }
+        public AnnotationModel SelectedAnnotation { get => _selectedAnnotation; private set { if (_selectedAnnotation != null) _selectedAnnotation.IsSelected = false; _selectedAnnotation = value; if (_selectedAnnotation != null) _selectedAnnotation.IsSelected = true; OnPropertyChanged(); OnPropertyChanged(nameof(SelectedAnnotationInfo)); ((RelayCommand)DeleteAnnotationCommand).RaiseCanExecuteChanged(); InvalidateCanvas(); } }
+
+        /// <summary>
+        /// About the selected circle, for the status area: an AI circle's score and, if it was moved or resized, by whom
+        /// (R4-H2, R4-M2). Empty for hand-drawn circles or no selection.
+        /// </summary>
+        public string SelectedAnnotationInfo
+        {
+            get
+            {
+                var a = _selectedAnnotation;
+                if (a == null || a.Author != AuthorType.AI) return "";
+                string text = a.Score is double sc ? $"AI alarm, score {sc:0.000}" : "AI alarm";
+                if (a.AdjustedBy != null) text += $" - adjusted by {a.AdjustedBy}";
+                return text;
+            }
+        }
 
         #region Filter Properties
         public bool ShowInspectorAnnotations { get => _showInspectorAnnotations; set { _showInspectorAnnotations = value; OnPropertyChanged(); InvalidateCanvas(); } }
@@ -195,9 +229,28 @@ namespace MyUserApp.ViewModels
                 if (_isAiLoading == value) return;
                 _isAiLoading = value;
                 OnPropertyChanged();
+                OnPropertyChanged(nameof(IsAiOverlayVisible));
                 ((RelayCommand)RunAiAnalysisCommand).RaiseCanExecuteChanged();
+                ((RelayCommand)CancelDetectCommand)?.RaiseCanExecuteChanged();
             }
         }
+
+        /// <summary>The "detecting" overlay covers only the picture being analysed; the others stay usable (R4-M4).</summary>
+        public bool IsAiOverlayVisible => IsAiLoading && _detectingPath != null && SelectedImage?.FilePath == _detectingPath;
+
+        /// <summary>"Detecting FOD in L7.dcm... 12 s (about 90 s on the CPU)" while a detection runs.</summary>
+        private string _aiProgressText = "";
+        public string AiProgressText
+        {
+            get => _aiProgressText;
+            private set { if (_aiProgressText == value) return; _aiProgressText = value; OnPropertyChanged(); }
+        }
+
+        /// <summary>Text of the Detect button: says when the detector is not installed correctly (it still retries on click).</summary>
+        public string DetectButtonText => FodDetectionService.Instance.Problem != null ? "Detect FOD (unavailable)" : "Detect FOD";
+        public string DetectButtonToolTip => FodDetectionService.Instance.Problem ??
+            "Run the NDEX FOD detector on the picture on screen (DICOM only). Alarms are drawn as red AI circles; select one to see its score. " +
+            "A new run replaces the AI circles you have not moved or resized.";
 
         /// <summary>A short, non-blocking note for the inspector (for example where a removed image's file was left).</summary>
         private string _statusNotice = "";
@@ -270,6 +323,7 @@ namespace MyUserApp.ViewModels
         public ICommand DeleteAnnotationCommand { get; }
         public ICommand ResetViewCommand { get; }
         public ICommand RunAiAnalysisCommand { get; }
+        public ICommand CancelDetectCommand { get; }
         public ICommand FinishEditingCommand { get; }
         public ICommand RotateLeftCommand { get; }
         public ICommand RotateRightCommand { get; }
@@ -321,6 +375,7 @@ namespace MyUserApp.ViewModels
         {
             _saved = report ?? throw new ArgumentNullException(nameof(report));
             _currentUserRole = role;
+            _userName = user?.Username ?? "";
             ActiveRole = role;
 
             IsDualRoleUser = !string.IsNullOrEmpty(report.InspectorName) &&
@@ -342,6 +397,7 @@ namespace MyUserApp.ViewModels
             DeleteAnnotationCommand = new RelayCommand(DeleteSelectedAnnotation, _ => SelectedAnnotation != null);
             ResetViewCommand = new RelayCommand(ResetView);
             RunAiAnalysisCommand = new RelayCommand(async _ => await RunAiAnalysis(), _ => !IsAiLoading && SelectedImage != null);
+            CancelDetectCommand = new RelayCommand(_ => CancelDetection(), _ => IsAiLoading);
             RotateLeftCommand = new RelayCommand(_ => Rotate(-90));
             RotateRightCommand = new RelayCommand(_ => Rotate(90));
             AddImagesCommand = new RelayCommand(AddImages);
@@ -418,6 +474,8 @@ namespace MyUserApp.ViewModels
             }
             foreach (var thumb in ImageThumbnails)
                 s.ImageStatuses[thumb.FilePath] = thumb.Status;
+            s.AiNotesByImage = s.AiNotesByImage.Where(kv => s.ImagePaths.Contains(kv.Key) && kv.Value?.Count > 0)
+                                               .ToDictionary(kv => kv.Key, kv => kv.Value.ToList());
             return s;
         }
 
@@ -503,7 +561,9 @@ namespace MyUserApp.ViewModels
             }
 
             SelectedAnnotation = null;
-            ClearHistory();
+            _historyKey = path ?? "";
+            UpdateCommandStates();
+            if (!IsAiLoading) ShowAiNotesOf(path);
             ResetView(null);
             OnPropertyChanged(nameof(BrightnessValue));
             OnPropertyChanged(nameof(ContrastValue));
@@ -810,6 +870,14 @@ namespace MyUserApp.ViewModels
         /// </summary>
         public async Task<bool> CanCloseAsync()
         {
+            if (IsAiLoading)
+            {
+                var stop = MessageBox.Show($"זיהוי FOD עדיין רץ על {Path.GetFileName(_detectingPath)}. לעצור אותו ולסגור?\n" +
+                                           $"FOD detection is still running on {Path.GetFileName(_detectingPath)}. Stop it and close?\n(No: keep working; its circles will be added when it ends.)",
+                                           "Detection running", MessageBoxButton.YesNo, MessageBoxImage.Question);
+                if (stop != MessageBoxResult.Yes) return false;
+                CancelDetection();
+            }
             if (!IsDirty) return true;
 
             var result = MessageBox.Show(UnsavedPrompt, "Unsaved Changes", MessageBoxButton.YesNoCancel, MessageBoxImage.Warning);
@@ -866,7 +934,10 @@ namespace MyUserApp.ViewModels
                     bool isPreview = annotation == _previewAnnotation;
                     paint.Color = isPreview ? SKColors.White : GetAnnotationSKColor(annotation);
                     paint.StrokeWidth = isPreview || annotation.IsSelected ? (4 / _zoomScale) : (2 / _zoomScale);
-                    paint.PathEffect = isPreview ? SKPathEffect.CreateDash(new float[] { 10 / _zoomScale, 10 / _zoomScale }, 0) : null;
+                    paint.PathEffect?.Dispose();
+                    paint.PathEffect = isPreview ? SKPathEffect.CreateDash(new float[] { 10 / _zoomScale, 10 / _zoomScale }, 0)
+                                     : annotation.AdjustedBy != null ? SKPathEffect.CreateDash(new float[] { 12 / _zoomScale, 5 / _zoomScale }, 0)   // R4-M2: an adjusted AI circle
+                                     : null;
 
                     float circleX = (float)((annotation.CenterX - 0.5) * _currentBitmap.Width);
                     float circleY = (float)((annotation.CenterY - 0.5) * _currentBitmap.Height);
@@ -985,7 +1056,7 @@ namespace MyUserApp.ViewModels
                 var a = _editTarget;
                 var after = (a.CenterX, a.CenterY, a.Radius);
                 if (after != _editBefore)
-                    ExecuteCommand(new ChangeAnnotationGeometryCommand(a, _editBefore, after));   // undoable
+                    ExecuteCommand(new ChangeAnnotationGeometryCommand(a, _editBefore, after, _userName));   // undoable
                 _editTarget = null;
             }
             if (_currentMode == InteractionMode.Drawing && _previewAnnotation != null)
@@ -1234,6 +1305,8 @@ namespace MyUserApp.ViewModels
             _report.ImagePaths.Remove(imageToDelete);
             _sessionAnnotations.Remove(imageToDelete);
             _sessionAdjustments.Remove(imageToDelete);
+            _report.AiNotesByImage.Remove(imageToDelete);
+            _history.Remove(imageToDelete);
             if (itemToRemove != null) ImageThumbnails.Remove(itemToRemove);
 
             // C2: the image always leaves the report. Its file is deleted only if it is the app's own copy (inside
@@ -1252,8 +1325,20 @@ namespace MyUserApp.ViewModels
         private void ExecuteCommand(IUndoableCommand command)
         {
             command.Execute();
-            _undoStack.Push(command);
-            _redoStack.Clear();
+            UndoStack.Push(command);
+            RedoStack.Clear();
+            SetDirty();
+            InvalidateCanvas();
+            UpdateCommandStates();
+        }
+
+        /// <summary>Executes a command on a picture that may not be on screen; it goes into that picture's history.</summary>
+        private void ExecuteOn(string path, IUndoableCommand command)
+        {
+            command.Execute();
+            var h = HistoryOf(path);
+            h.Undo.Push(command);
+            h.Redo.Clear();
             SetDirty();
             InvalidateCanvas();
             UpdateCommandStates();
@@ -1289,8 +1374,11 @@ namespace MyUserApp.ViewModels
 
         /// <summary>
         /// Runs the FOD detector (NDEX models, in process) on the image on screen and draws its alarms as AI circles.
-        /// The result goes to the image that was analysed, even if another image is selected by the time it ends;
-        /// a new run replaces that image's previous AI circles (one undo step). One run at a time.
+        /// While it runs the other pictures stay usable, the status shows progress and a Cancel button (R4-M4). The
+        /// result goes to the image that was analysed, as one undo step in that image's history, even if another image
+        /// is on screen by then. A new run replaces that image's untouched AI circles; circles the inspector moved or
+        /// resized are kept (R4-M1). The detector's warnings and a move to the CPU are shown, and kept with the report
+        /// (R4-H2). One run at a time.
         /// </summary>
         private async Task RunAiAnalysis()
         {
@@ -1316,14 +1404,15 @@ namespace MyUserApp.ViewModels
                 _sessionAnnotations[path] = target;
             }
 
-            IsAiLoading = true; // מפעיל את ה-ProgressBar ומציג את מסך הטעינה
-            var service = FodDetectionService.Instance;
-            AiStatusText = $"Detecting FOD in {Path.GetFileName(path)}...";
+            var cts = new CancellationTokenSource();
+            _detectCts = cts;
+            _detectingPath = path;
+            IsAiLoading = true;
+            StartProgress(path);
             try
             {
                 var loaded = _loadedDicom is { } l && l.Path == path ? l.File : null;
-                var detection = await service.DetectForEditorAsync(path, loaded);
-                var aiAnnotations = detection.Annotations;
+                var detection = await FodDetectionService.Instance.DetectForEditorAsync(path, loaded, cts.Token);
 
                 // the image may have been removed from the report while the detector ran
                 if (!_report.ImagePaths.Contains(path) && !ImageThumbnails.Any(t => t.FilePath == path))
@@ -1332,35 +1421,113 @@ namespace MyUserApp.ViewModels
                     return;
                 }
 
-                var command = new ReplaceAiAnnotationsCommand(target, aiAnnotations);
+                var command = new ReplaceAiAnnotationsCommand(target, detection.Annotations, detection.Width > 0 ? (double)detection.Height / detection.Width : 1.0);
                 if (command.ChangesSomething)
                 {
                     if (SelectedAnnotation != null && SelectedAnnotation.Author == AuthorType.AI && target.Contains(SelectedAnnotation))
                         SelectedAnnotation = null;
-                    bool onScreen = SelectedImage?.FilePath == path && ReferenceEquals(CurrentAnnotations, target);
-                    if (onScreen)
-                    {
-                        ExecuteCommand(command);           // undoable
-                    }
-                    else
-                    {
-                        command.Execute();                 // another image is open: its undo history is not this one's
-                        SetDirty();
-                    }
+                    ExecuteOn(path, command);               // undoable on its own picture
                 }
 
-                string where = SelectedImage?.FilePath == path ? "" : $" ({Path.GetFileName(path)})";
-                AiStatusText = $"Detected {aiAnnotations.Count}{where} in {detection.Seconds:0.0} s ({detection.Device})";
+                var notes = new List<string> { Summary(detection, command, path) };
+                notes.AddRange(detection.Warnings.Select(w => "⚠ " + w));
+                if (detection.Device == "CPU" && detection.ProviderNote != null)
+                    notes.Add("⚠ The GPU could not be used; detection runs on the CPU and takes about 90 s per picture.");
+                else if (detection.ProviderNote != null)
+                    notes.Add("⚠ " + detection.ProviderNote);
+                if (detection.ProviderNote != null) AppLog.Warn("FOD detector: " + detection.ProviderNote);
+                _report.AiNotesByImage[path] = notes;
+                RefreshDirty();
+                if (detection.SwitchedToCpu)                 // said once, in plain words, when it happens
+                    StatusNotice = "The GPU stopped working for FOD detection; the detector now uses the CPU (about 90 s per picture) until the app is restarted.";
+
+                if (SelectedImage?.FilePath == path) ShowAiNotesOf(path);
+                else AiStatusText = $"{Path.GetFileName(path)}: " + string.Join("\n", notes);
+            }
+            catch (OperationCanceledException)
+            {
+                AiStatusText = $"Detection on {Path.GetFileName(path)} cancelled. Nothing was changed.";
+            }
+            catch (FodSetupException ex)
+            {
+                AppLog.Error("FOD detector setup", ex);
+                AiStatusText = ex.UserMessage;
+                MessageBox.Show("גלאי ה-FOD אינו מותקן כראוי. הבדיקה הידנית אינה מושפעת. פנה לתמיכה.\n" + ex.UserMessage + "\n\n(Details: " + AppLog.CurrentFile + ")",
+                                "FOD detector unavailable", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            catch (Exception ex) when (ex is FodInputException or NotSupportedException)
+            {
+                AppLog.Warn($"FOD detection not possible on {path}: {ex.Message}");
+                AiStatusText = $"{Path.GetFileName(path)}: {ex.Message}";
+                MessageBox.Show($"לא ניתן להריץ זיהוי FOD על התמונה הזו.\n{ex.Message}", "FOD Detection", MessageBoxButton.OK, MessageBoxImage.Information);
             }
             catch (Exception ex)
             {
+                AppLog.Error($"FOD detection on {path} failed", ex);
                 AiStatusText = "FOD detection failed: " + ex.Message;
-                MessageBox.Show($"שגיאה בזיהוי FOD: {ex.Message}", "שגיאה", MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show($"שגיאה בזיהוי FOD / FOD detection failed:\n{ex.Message}\n\n(Details: {AppLog.CurrentFile})", "שגיאה", MessageBoxButton.OK, MessageBoxImage.Error);
             }
             finally
             {
-                IsAiLoading = false; // מבטיח שה-ProgressBar תמיד ייעלם בסיום (גם אם תהיה שגיאה)
+                StopProgress();
+                if (ReferenceEquals(_detectCts, cts)) _detectCts = null;
+                cts.Dispose();
+                _detectingPath = null;
+                IsAiLoading = false;
+                OnPropertyChanged(nameof(DetectButtonText));
+                OnPropertyChanged(nameof(DetectButtonToolTip));
             }
+        }
+
+        private static string Summary(EditorDetection d, ReplaceAiAnnotationsCommand c, string path)
+        {
+            string text = $"Detected {d.Annotations.Count} in {d.Seconds:0.0} s ({d.Device})";
+            if (c.KeptCount > 0)
+                text += $"; {c.KeptCount} AI circle(s) you adjusted kept, {c.AddedCount} new";
+            return text;
+        }
+
+        /// <summary>Shows what the last detection of this picture said (kept with the report), or nothing.</summary>
+        private void ShowAiNotesOf(string path)
+        {
+            AiStatusText = path != null && _report.AiNotesByImage.TryGetValue(path, out var notes) && notes?.Count > 0
+                ? string.Join("\n", notes)
+                : "";
+        }
+
+        private void CancelDetection()
+        {
+            try { _detectCts?.Cancel(); } catch (ObjectDisposedException) { }
+            if (IsAiLoading) AiProgressText = "Stopping the detection...";
+        }
+
+        private void StartProgress(string path)
+        {
+            string device = FodDetectionService.Instance.Device;
+            _detectEstimate = device switch
+            {
+                "GPU" => "a few seconds on the GPU",
+                "CPU" => "about 90 s on the CPU",
+                _ => "loading the detector first; up to a minute"
+            };
+            _detectStarted = DateTime.Now;
+            string name = Path.GetFileName(path);
+            AiProgressText = $"Detecting FOD in {name}... ({_detectEstimate})";
+            _detectTimer?.Stop();
+            _detectTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            _detectTimer.Tick += (_, _) =>
+            {
+                if (_detectCts?.IsCancellationRequested == true) return;
+                AiProgressText = $"Detecting FOD in {name}... {(DateTime.Now - _detectStarted).TotalSeconds:0} s ({_detectEstimate})";
+            };
+            _detectTimer.Start();
+        }
+
+        private void StopProgress()
+        {
+            _detectTimer?.Stop();
+            _detectTimer = null;
+            AiProgressText = "";
         }
 
         public void DeleteSelectedAnnotation(object _ = null)
@@ -1373,9 +1540,9 @@ namespace MyUserApp.ViewModels
         private void Undo(object _ = null)
         {
             if (!CanUndo()) return;
-            var command = _undoStack.Pop();
+            var command = UndoStack.Pop();
             command.UnExecute();
-            _redoStack.Push(command);
+            RedoStack.Push(command);
             InvalidateCanvas();
             UpdateCommandStates();
             RefreshDirty();       // H6: compared with the last save, not "is anything left to undo"
@@ -1384,21 +1551,20 @@ namespace MyUserApp.ViewModels
         private void Redo(object _ = null)
         {
             if (!CanRedo()) return;
-            var command = _redoStack.Pop();
+            var command = RedoStack.Pop();
             command.Execute();
-            _undoStack.Push(command);
+            UndoStack.Push(command);
             InvalidateCanvas();
             UpdateCommandStates();
             SetDirty();
         }
 
-        private bool CanUndo(object _ = null) => _undoStack.Any();
-        private bool CanRedo(object _ = null) => _redoStack.Any();
+        private bool CanUndo(object _ = null) => UndoStack.Any();
+        private bool CanRedo(object _ = null) => RedoStack.Any();
 
         private void ClearHistory()
         {
-            _undoStack.Clear();
-            _redoStack.Clear();
+            _history.Clear();
             UpdateCommandStates();
         }  
 
@@ -1563,6 +1729,7 @@ namespace MyUserApp.ViewModels
         public void Dispose()
         {
             _loadId++;                       // a load still running is dropped (and frees its bitmap) when it ends
+            _detectCts?.Cancel();             // a detection still running stops; its result goes nowhere
             _currentBitmap?.Dispose();
             _currentBitmap = null;
             _loadedDicom = null;

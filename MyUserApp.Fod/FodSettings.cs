@@ -11,6 +11,8 @@ namespace MyUserApp.Fod
     {
         /// <summary>ONNX files (relative to the settings file) whose heat maps are averaged.</summary>
         [JsonPropertyName("models")] public List<string> Models { get; set; } = new();
+        /// <summary>SHA-256 (hex) of each model file, by file name; a model whose checksum differs is refused (R4-M7).</summary>
+        [JsonPropertyName("model_sha256")] public Dictionary<string, string> ModelSha256 { get; set; } = new();
         /// <summary>Score threshold on the heat-map peaks (NDEX: 0.175).</summary>
         [JsonPropertyName("thr")] public double Threshold { get; set; } = 0.175;
         /// <summary>Alarms closer than this many mm to a better one are dropped (NDEX: 6).</summary>
@@ -45,13 +47,51 @@ namespace MyUserApp.Fod
         /// <summary>Folder of the settings file; model paths are relative to it.</summary>
         [JsonIgnore] public string BaseDirectory { get; set; } = "";
 
+        /// <summary>
+        /// Reads and checks the settings. Throws <see cref="InvalidDataException"/> for a damaged file or a value the
+        /// detector was not validated with (R4-M7): a wrong threshold or circle size gives nonsense alarms silently.
+        /// </summary>
         public static FodSettings Load(string path)
         {
-            var s = JsonSerializer.Deserialize<FodSettings>(File.ReadAllText(path))
-                    ?? throw new InvalidDataException($"Empty settings file: {path}");
+            FodSettings? s;
+            try { s = JsonSerializer.Deserialize<FodSettings>(File.ReadAllText(path)); }
+            catch (JsonException ex) { throw new InvalidDataException($"The settings file is damaged ({ex.Message}): {path}", ex); }
+            if (s == null) throw new InvalidDataException($"Empty settings file: {path}");
             s.BaseDirectory = Path.GetDirectoryName(Path.GetFullPath(path)) ?? "";
-            if (s.Models.Count == 0) throw new InvalidDataException($"No models listed in {path}");
+            var problems = s.Problems();
+            if (problems.Count > 0) throw new InvalidDataException($"Invalid detector settings in {path}: " + string.Join("; ", problems));
             return s;
+        }
+
+        static readonly string[] Providers = { "auto", "directml", "cpu" };
+
+        /// <summary>Values out of the range the detector works in; empty when the settings are usable.</summary>
+        public List<string> Problems()
+        {
+            var p = new List<string>();
+            if (Models.Count == 0) p.Add("no models listed");
+            if (!(Threshold > 0 && Threshold < 1)) p.Add($"thr {Threshold} must be between 0 and 1");
+            if (!(MergeMm > 0)) p.Add($"merge_mm {MergeMm} must be above 0");
+            if (!(PixelMm > 0)) p.Add($"pixel_mm {PixelMm} must be above 0");
+            if (!(DisplayRadiusFactor > 0)) p.Add($"display_radius_factor {DisplayRadiusFactor} must be above 0");
+            if (CpuThreads < 0) p.Add($"cpu_threads {CpuThreads} must be 0 or more");
+            if (!Providers.Contains((ExecutionProvider ?? "auto").Trim().ToLowerInvariant()))
+                p.Add($"execution_provider \"{ExecutionProvider}\" must be auto, directml or cpu");
+            return p;
+        }
+
+        /// <summary>The models whose file checksum is not the one in <see cref="ModelSha256"/> (none listed: not checked).</summary>
+        public List<string> ModelsWithWrongChecksum()
+        {
+            var wrong = new List<string>();
+            foreach (var m in Models)
+            {
+                if (!ModelSha256.TryGetValue(m, out var want) || string.IsNullOrWhiteSpace(want)) continue;
+                using var f = File.OpenRead(Path.Combine(BaseDirectory, m));
+                string got = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(f));
+                if (!got.Equals(want.Trim(), StringComparison.OrdinalIgnoreCase)) wrong.Add(m);
+            }
+            return wrong;
         }
 
         /// <summary>The default location next to the executable: &lt;exe folder&gt;/Models/Fod/fod_deploy.json.</summary>
