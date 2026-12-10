@@ -5,21 +5,38 @@ using Microsoft.ML.OnnxRuntime.Tensors;
 namespace MyUserApp.Fod
 {
     /// <summary>
-    /// The NDEX FOD detector in process: ONNX Runtime (DirectML GPU or CPU), no Python. Re-implements
-    /// scripts/predict_fod.py predict_file (read_picture, half size, train_cnn.predict_heatmap of every model,
-    /// mean, peaks, radius, merge) with the settings of deploy.json (Models/Fod/fod_deploy.json).
-    /// Thread-safe; load once and reuse (loading the models takes about a second).
+    /// The NDEX FOD detector in process: ONNX Runtime with DirectML (any DirectX 12 GPU) or the CPU, fp32, no
+    /// Python. Re-implements scripts/predict_fod.py predict_file (read_picture, half size, train_cnn.predict_heatmap
+    /// of every model, mean, peaks, radius, merge) with the settings of deploy.json (Models/Fod/fod_deploy.json).
+    /// Load once and reuse; one detection at a time per instance.
     /// </summary>
     public sealed class FodDetector : IDisposable
     {
         public const int Tile = 768, Overlap = 96;      // train_cnn.predict_heatmap defaults
+        static readonly string[] FlipNames = { "orig", "hflip", "vflip" };
 
         private readonly List<InferenceSession> _sessions = new();
+        private readonly List<string> _modelNames;
+        private readonly string _want;
+        private readonly object _switch = new();
+
         public FodSettings Settings { get; }
         /// <summary>"DirectML" or "CPU": where the networks run.</summary>
         public string Provider { get; private set; } = "CPU";
-        /// <summary>Why DirectML was not used, when it was asked for (or "auto") and failed.</summary>
+        public bool UsesGpu => Provider == "DirectML";
+        /// <summary>The GPU DirectML runs on (null on the CPU).</summary>
+        public FodGpuAdapter? Adapter { get; private set; }
+        /// <summary>Why DirectML or the asked-for adapter was not used, or null.</summary>
         public string? ProviderNote { get; private set; }
+        /// <summary>Time to create the sessions (load the models).</summary>
+        public TimeSpan LoadTime { get; private set; }
+        /// <summary>Time of <see cref="WarmUp"/>, once it ran.</summary>
+        public TimeSpan? WarmUpTime { get; private set; }
+        /// <summary>False until the first network run (warm-up or detection).</summary>
+        public bool IsWarm { get; private set; }
+
+        /// <summary>"DirectML on NVIDIA RTX A5000 (adapter 0, 24564 MB)" or "CPU".</summary>
+        public string ProviderDescription => UsesGpu && Adapter != null ? $"DirectML on {Adapter}" : "CPU";
 
         /// <param name="provider">Overrides settings.ExecutionProvider: "auto", "cpu" or "directml".</param>
         public FodDetector(FodSettings settings, string? provider = null)
@@ -27,24 +44,36 @@ namespace MyUserApp.Fod
             Settings = settings;
             foreach (var p in settings.ModelPaths)
                 if (!File.Exists(p)) throw new FileNotFoundException($"FOD model not found: {p}", p);
-            string want = (provider ?? settings.ExecutionProvider ?? "auto").Trim().ToLowerInvariant();
-            if (want != "cpu")
+            _modelNames = settings.Models.Select(m => Path.GetFileNameWithoutExtension(m)).ToList();
+            _want = (provider ?? settings.ExecutionProvider ?? "auto").Trim().ToLowerInvariant();
+            var sw = Stopwatch.StartNew();
+            if (_want != "cpu")
             {
                 try
                 {
-                    foreach (var p in settings.ModelPaths) _sessions.Add(new InferenceSession(p, DirectMlOptions()));
+                    var adapter = FodGpu.Pick(FodGpu.ListAdapters(), settings.GpuAdapter, out string? note);
+                    foreach (var p in settings.ModelPaths) _sessions.Add(new InferenceSession(p, DirectMlOptions(adapter.Index)));
                     Provider = "DirectML";
+                    Adapter = adapter;
+                    ProviderNote = note;
+                    LoadTime = sw.Elapsed;
                     return;
                 }
-                catch (Exception ex) when (want == "auto")
+                catch (Exception ex) when (_want == "auto")
                 {
-                    foreach (var s in _sessions) s.Dispose();
-                    _sessions.Clear();
-                    ProviderNote = "DirectML (GPU) not available, using the CPU: " + ex.Message;
+                    DisposeSessions();
+                    ProviderNote = "DirectML (GPU) could not start, using the CPU: " + ex.Message;
                 }
             }
-            foreach (var p in settings.ModelPaths) _sessions.Add(new InferenceSession(p, CpuOptions()));
+            LoadCpu();
+            LoadTime = sw.Elapsed;
+        }
+
+        void LoadCpu()
+        {
+            foreach (var p in Settings.ModelPaths) _sessions.Add(new InferenceSession(p, CpuOptions()));
             Provider = "CPU";
+            Adapter = null;
         }
 
         SessionOptions CpuOptions()
@@ -54,28 +83,79 @@ namespace MyUserApp.Fod
             return so;
         }
 
-        static SessionOptions DirectMlOptions()
+        static SessionOptions DirectMlOptions(int deviceId)
         {
-            // DirectML needs sequential execution and no memory pattern
+            // DirectML's documented requirements: no memory pattern, sequential execution. The graphs are fp32 and
+            // stay fp32 (no fp16 conversion).
             var so = new SessionOptions
             {
                 GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
                 EnableMemoryPattern = false,
                 ExecutionMode = ExecutionMode.ORT_SEQUENTIAL
             };
-            so.AppendExecutionProvider_DML(0);
+            so.AppendExecutionProvider_DML(deviceId);
             return so;
+        }
+
+        /// <summary>Gives up the GPU after a DirectML failure ("auto" only) and reloads the models on the CPU.</summary>
+        void SwitchToCpu(string reason)
+        {
+            lock (_switch)
+            {
+                DisposeSessions();
+                var sw = Stopwatch.StartNew();
+                LoadCpu();
+                LoadTime += sw.Elapsed;
+                ProviderNote = reason;
+            }
         }
 
         public static FodDetector LoadDefault() => new(FodSettings.Load(FodSettings.DefaultPath));
 
-        /// <summary>Runs the detector on a DICOM file.</summary>
-        public FodResult DetectFile(string path, double? threshold = null, bool keepHeat = false, CancellationToken ct = default)
+        int Flips => Settings.Tta ? 3 : 1;
+        bool Batched => Settings.TtaBatched || Flips == 1;
+
+        /// <summary>
+        /// One network run of every model on a tile of the size the pictures use, so DirectML compiles its shaders
+        /// now and not on the first detection. Does nothing on the CPU (nothing to compile). If DirectML fails here
+        /// with provider "auto", the detector moves to the CPU. Call off the UI thread.
+        /// </summary>
+        public TimeSpan WarmUp()
         {
             var sw = Stopwatch.StartNew();
+            if (UsesGpu)
+            {
+                try { RunWarmUp(); }
+                catch (OnnxRuntimeException ex) when (_want == "auto")
+                {
+                    SwitchToCpu("DirectML (GPU) failed on its first run, using the CPU: " + ex.Message);
+                }
+            }
+            WarmUpTime = sw.Elapsed;
+            IsWarm = true;
+            return sw.Elapsed;
+        }
+
+        void RunWarmUp()
+        {
+            int batch = Batched ? Flips : 1;
+            var x = new DenseTensor<float>(new[] { batch, 2, Tile, Tile });
+            foreach (var s in _sessions)
+            {
+                using var r = s.Run(new[] { NamedOnnxValue.CreateFromTensor(s.InputMetadata.Keys.First(), x) });
+            }
+        }
+
+        /// <summary>Runs the detector on a DICOM file.</summary>
+        /// <param name="timing">Filled with the time of every step; a new one is made if null.</param>
+        public FodResult DetectFile(string path, double? threshold = null, bool keepHeat = false, CancellationToken ct = default,
+                                    FodTiming? timing = null)
+        {
+            var sw = Stopwatch.StartNew();
+            timing ??= new FodTiming();
             if (!FodPicture.IsDicomPath(path))
                 throw new NotSupportedException("FOD detection works on the original DICOM (.dcm) X-ray pictures only.");
-            var pic = FodPicture.Read(path);
+            var pic = FodPicture.Read(path, timing);
             var warnings = new List<string>();
             if (pic.ConvertedFromLog)
                 warnings.Add("12-bit (F-15I) picture: converted from log to dose scale as NDEX does.");
@@ -88,39 +168,60 @@ namespace MyUserApp.Fod
             if (Math.Abs(pic.Width - 3520) > 400 || Math.Abs(pic.Height - 4318) > 400)
                 warnings.Add($"Picture size {pic.Width} x {pic.Height} differs from the CR pictures the detector was trained on (3520 x 4318 at 0.1 mm).");
 
-            var r = Detect(pic.Pixels, pic.Width, pic.Height, threshold, keepHeat, ct);
+            var r = Detect(pic.Pixels, pic.Width, pic.Height, threshold, keepHeat, ct, timing);
             return new FodResult
             {
                 File = path, Width = pic.Width, Height = pic.Height, Detections = r.Detections, Part = partInfo.Part,
                 Warnings = warnings, Threshold = r.Threshold, Elapsed = sw.Elapsed,
-                Heat = r.Heat, HeatWidth = r.HeatWidth, HeatHeight = r.HeatHeight
+                Heat = r.Heat, HeatWidth = r.HeatWidth, HeatHeight = r.HeatHeight,
+                Timing = timing, Provider = r.Provider, Adapter = r.Adapter, Cold = r.Cold,
+                TtaFlips = r.TtaFlips, TtaBatched = r.TtaBatched, BitsStored = pic.BitsStored, ConvertedFromLog = pic.ConvertedFromLog
             };
         }
 
         /// <summary>Runs the detector on a full-size picture already on the dose scale (row-major, width x height).</summary>
-        public FodResult Detect(float[] dose, int width, int height, double? threshold = null, bool keepHeat = false, CancellationToken ct = default)
+        public FodResult Detect(float[] dose, int width, int height, double? threshold = null, bool keepHeat = false,
+                                CancellationToken ct = default, FodTiming? timing = null)
         {
             var sw = Stopwatch.StartNew();
+            timing ??= new FodTiming();
+            bool cold = !IsWarm;
+            long t = FodTiming.Now;
             var img2 = FodPreprocessing.HalfSizeArea(dose, width, height, out int w2, out int h2);
-            var x = FodPreprocessing.Normalise(img2, w2, h2);
+            timing.Since("half_size", t);
+            var x = FodPreprocessing.Normalise(img2, w2, h2, timing);
             ct.ThrowIfCancellationRequested();
-            var heat = Heatmap(x, w2, h2, ct);
+            float[] heat;
+            try
+            {
+                heat = Heatmap(x, w2, h2, ct, timing);
+            }
+            catch (OnnxRuntimeException ex) when (UsesGpu && _want == "auto")
+            {
+                SwitchToCpu("DirectML (GPU) failed, using the CPU: " + ex.Message);
+                heat = Heatmap(x, w2, h2, ct, timing);
+            }
+            IsWarm = true;
             double thr = threshold ?? Settings.Threshold;
-            var dets = FodPeaks.Detect(heat, w2, h2, thr, Settings.MergeMm / Settings.PixelMm);
+            var dets = FodPeaks.Detect(heat, w2, h2, thr, Settings.MergeMm / Settings.PixelMm, timing);
             return new FodResult
             {
                 File = "", Width = width, Height = height, Detections = dets, Threshold = thr, Elapsed = sw.Elapsed,
-                Heat = keepHeat ? heat : null, HeatWidth = w2, HeatHeight = h2
+                Heat = keepHeat ? heat : null, HeatWidth = w2, HeatHeight = h2,
+                Timing = timing, Provider = Provider, Adapter = Adapter?.Name, Cold = cold,
+                TtaFlips = Flips, TtaBatched = Batched
             };
         }
 
         /// <summary>
         /// train_cnn.predict_heatmap for every model, then their mean. x is the [2, h, w] network input.
         /// </summary>
-        public float[] Heatmap(float[] x, int w, int h, CancellationToken ct = default)
+        public float[] Heatmap(float[] x, int w, int h, CancellationToken ct = default, FodTiming? timing = null)
         {
-            var perModel = _sessions.Select(s => HeatmapOne(s, x, w, h, ct)).ToList();
+            timing ??= new FodTiming();
+            var perModel = _sessions.Select((s, i) => HeatmapOne(s, _modelNames[i], x, w, h, ct, timing)).ToList();
             if (perModel.Count == 1) return perModel[0];
+            long t = FodTiming.Now;
             var mean = new float[w * h];
             // np.mean(stack, axis=0) in float32
             for (int i = 0; i < mean.Length; i++)
@@ -129,26 +230,36 @@ namespace MyUserApp.Fod
                 foreach (var m in perModel) s += m[i];
                 mean[i] = s / perModel.Count;
             }
+            timing.Since("average_models", t);
             return mean;
         }
 
-        private float[] HeatmapOne(InferenceSession sess, float[] x, int W, int H, CancellationToken ct)
+        /// <summary>
+        /// One model over the picture in 768 px tiles with 96 px overlap, each tile run as itself, flipped
+        /// horizontally and flipped vertically, flipped back and averaged. Steps timed: "tensor_copy" (tiles into
+        /// the input tensors), "infer:&lt;model&gt;" (the network calls; with tta_batched false
+        /// "infer:&lt;model&gt;:orig|hflip|vflip"), "flip_back_accumulate" (outputs back into the heat map).
+        /// </summary>
+        private float[] HeatmapOne(InferenceSession sess, string model, float[] x, int W, int H, CancellationToken ct, FodTiming timing)
         {
             int n = W * H;
             var outp = new float[n];
             var cnt = new float[n];
             int step = Tile - Overlap;
-            int flips = Settings.Tta ? 3 : 1;
+            int flips = Flips;
+            bool batched = Batched;
             string inputName = sess.InputMetadata.Keys.First();
+            string inferStep = "infer:" + model;
             for (int y0s = 0; y0s < Math.Max(H - Tile, 0) + step; y0s += step)
             {
                 for (int x0s = 0; x0s < Math.Max(W - Tile, 0) + step; x0s += step)
                 {
                     ct.ThrowIfCancellationRequested();
+                    long t = FodTiming.Now;
                     int y0 = Math.Min(y0s, Math.Max(H - Tile, 0)), x0 = Math.Min(x0s, Math.Max(W - Tile, 0));
                     int ph = Math.Min(Tile, H - y0), pw = Math.Min(Tile, W - x0);
                     int qh = ph + (16 - ph % 16) % 16, qw = pw + (16 - pw % 16) % 16;   // padded to multiples of 16 (reflect)
-                    // batch of the flipped tiles: 0 = as is, 1 = horizontal flip, 2 = vertical flip
+                    // the flipped tiles: 0 = as is, 1 = horizontal flip, 2 = vertical flip
                     var input = new DenseTensor<float>(new[] { flips, 2, qh, qw });
                     var buf = input.Buffer.Span;
                     int plane = qh * qw;
@@ -168,34 +279,71 @@ namespace MyUserApp.Fod
                                 }
                             }
                         }
-                    using var results = sess.Run(new[] { NamedOnnxValue.CreateFromTensor(inputName, input) });
-                    var o = results.First().AsTensor<float>();
-                    ReadOnlySpan<float> ob = o is DenseTensor<float> dt ? dt.Buffer.Span : o.ToArray();
-                    // acc = h + flip_back(h_h) + flip_back(h_v), then / len(flips), cropped to the tile
-                    for (int yy = 0; yy < ph; yy++)
-                        for (int xx = 0; xx < pw; xx++)
+                    timing.Since("tensor_copy", t);
+
+                    IDisposable? results = null;
+                    try
+                    {
+                        // the output [flips, 1, qh, qw]: flip f's heat at f * plane
+                        ReadOnlySpan<float> ob;
+                        if (batched)
                         {
-                            float acc = 0f;
-                            acc += ob[yy * qw + xx];
-                            if (flips > 1)
-                            {
-                                acc += ob[plane + yy * qw + (qw - 1 - xx)];
-                                acc += ob[2 * plane + (qh - 1 - yy) * qw + xx];
-                            }
-                            int i = (y0 + yy) * W + x0 + xx;
-                            outp[i] += acc / flips;
-                            cnt[i] += 1f;
+                            t = FodTiming.Now;
+                            var res = sess.Run(new[] { NamedOnnxValue.CreateFromTensor(inputName, input) });
+                            results = res;
+                            var o = res.First().AsTensor<float>();
+                            ob = o is DenseTensor<float> dt ? dt.Buffer.Span : o.ToArray();
+                            timing.Since(inferStep, t);
                         }
+                        else
+                        {
+                            var all = new float[flips * plane];
+                            for (int f = 0; f < flips; f++)
+                            {
+                                t = FodTiming.Now;
+                                var one = new DenseTensor<float>(input.Buffer.Slice(f * 2 * plane, 2 * plane), new[] { 1, 2, qh, qw });
+                                using var res = sess.Run(new[] { NamedOnnxValue.CreateFromTensor(inputName, one) });
+                                var o = res.First().AsTensor<float>();
+                                if (o is DenseTensor<float> dt) dt.Buffer.Span.CopyTo(all.AsSpan(f * plane, plane));
+                                else o.ToArray().CopyTo(all, f * plane);
+                                timing.Since($"{inferStep}:{FlipNames[f]}", t);
+                            }
+                            ob = all;
+                        }
+
+                        t = FodTiming.Now;
+                        // acc = h + flip_back(h_h) + flip_back(h_v), then / len(flips), cropped to the tile
+                        for (int yy = 0; yy < ph; yy++)
+                            for (int xx = 0; xx < pw; xx++)
+                            {
+                                float acc = 0f;
+                                acc += ob[yy * qw + xx];
+                                if (flips > 1)
+                                {
+                                    acc += ob[plane + yy * qw + (qw - 1 - xx)];
+                                    acc += ob[2 * plane + (qh - 1 - yy) * qw + xx];
+                                }
+                                int i = (y0 + yy) * W + x0 + xx;
+                                outp[i] += acc / flips;
+                                cnt[i] += 1f;
+                            }
+                        timing.Since("flip_back_accumulate", t);
+                    }
+                    finally { results?.Dispose(); }
                 }
             }
+            long tn = FodTiming.Now;
             for (int i = 0; i < n; i++) outp[i] /= Math.Max(cnt[i], 1f);
+            timing.Since("flip_back_accumulate", tn);
             return outp;
         }
 
-        public void Dispose()
+        void DisposeSessions()
         {
             foreach (var s in _sessions) s.Dispose();
             _sessions.Clear();
         }
+
+        public void Dispose() => DisposeSessions();
     }
 }

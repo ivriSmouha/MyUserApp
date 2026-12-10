@@ -33,17 +33,21 @@ namespace MyUserApp.Fod
         /// train_cnn.normalise: L = -log1p(max(img, 0)); ch0 = clip((L - blur60(L)) / 0.5, -4, 4);
         /// ch1 = clip((L - blur12(L)) / 0.3, -4, 4). Returns [2, h, w] row-major.
         /// </summary>
-        public static float[] Normalise(float[] img2, int w, int h)
+        public static float[] Normalise(float[] img2, int w, int h, FodTiming? timing = null)
         {
             int n = w * h;
+            long t = FodTiming.Now;
             var L = new float[n];
             Parallel.For(0, h, y =>
             {
                 int o = y * w;
                 for (int x = 0; x < w; x++) L[o + x] = (float)-Math.Log(1.0 + Math.Max(img2[o + x], 0f));
             });
+            timing?.Since("log1p", t); t = FodTiming.Now;
             var b60 = GaussianBlur(L, w, h, 60);
+            timing?.Since("blur_sigma60", t); t = FodTiming.Now;
             var b12 = GaussianBlur(L, w, h, 12);
+            timing?.Since("blur_sigma12", t); t = FodTiming.Now;
             var x2 = new float[2 * n];
             Parallel.For(0, h, y =>
             {
@@ -55,6 +59,7 @@ namespace MyUserApp.Fod
                     x2[n + i] = Math.Clamp((L[i] - b12[i]) / 0.3f, -4f, 4f);
                 }
             });
+            timing?.Since("channels_clip", t);
             return x2;
         }
 

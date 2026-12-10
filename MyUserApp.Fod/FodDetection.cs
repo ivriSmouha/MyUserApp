@@ -24,7 +24,20 @@ namespace MyUserApp.Fod
         /// <summary>Messages for the user: part not validated, 12-bit picture converted, ...</summary>
         public IReadOnlyList<string> Warnings { get; init; } = Array.Empty<string>();
         public double Threshold { get; init; }
+        /// <summary>Detector time (reading the file to the merged alarms).</summary>
         public TimeSpan Elapsed { get; init; }
+        /// <summary>Time of every step in ms; the caller may add its own (mapping to annotations, total).</summary>
+        public FodTiming? Timing { get; init; }
+        /// <summary>"DirectML" or "CPU": where the networks ran for this picture.</summary>
+        public string Provider { get; init; } = "CPU";
+        /// <summary>The GPU's name when <see cref="Provider"/> is DirectML.</summary>
+        public string? Adapter { get; init; }
+        /// <summary>True for the first run after loading without a warm-up (DirectML compiles its shaders then).</summary>
+        public bool Cold { get; init; }
+        public int TtaFlips { get; init; } = 1;
+        public bool TtaBatched { get; init; } = true;
+        public int BitsStored { get; init; }
+        public bool ConvertedFromLog { get; init; }
         /// <summary>The averaged heat map at half size (row-major), kept only when asked for.</summary>
         public float[]? Heat { get; init; }
         public int HeatWidth { get; init; }

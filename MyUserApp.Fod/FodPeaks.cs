@@ -37,12 +37,17 @@ namespace MyUserApp.Fod
         }
 
         /// <summary>The detections of predict_fod.predict_file from the averaged heat map.</summary>
-        public static List<FodDetection> Detect(float[] heat, int w, int h, double thr, double mergeDistPx)
+        /// <param name="timing">Gets "peaks_nms" (maximum filter, peaks, radius, scores) and "merge".</param>
+        public static List<FodDetection> Detect(float[] heat, int w, int h, double thr, double mergeDistPx, FodTiming? timing = null)
         {
+            long t = FodTiming.Now;
             var dets = Peaks(heat, w, h, thr)
                 .Select(p => new FodDetection(p.X, p.Y, Math.Max(2.4 * p.R, 20.0), RoundPy((double)p.Score, 3)))
                 .ToList();
-            return MergeClose(dets, mergeDistPx);
+            timing?.Since("peaks_nms", t); t = FodTiming.Now;
+            var merged = MergeClose(dets, mergeDistPx);
+            timing?.Since("merge", t);
+            return merged;
         }
 
         /// <summary>predict_fod.merge_close: keep an alarm only if it is at least dist from every better one kept.</summary>

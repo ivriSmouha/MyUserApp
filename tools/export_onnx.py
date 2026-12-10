@@ -74,7 +74,12 @@ def main():
                     'thr, radius = max(2.4 * half-maximum radius, 20) full-size px, alarms closer than merge_mm '
                     'merged. display_radius_factor: drawn circle radius = factor * r (NDEX overlay uses 1.8). '
                     'execution_provider: auto = DirectML on a DirectX 12 GPU if present, else CPU; cpu = always CPU; '
-                    'directml = GPU only. cpu_threads: 0 = ONNX Runtime default (one per physical core). '
+                    'directml = GPU only (no fallback). gpu_adapter: \'\' = the GPU with the most video memory, '
+                    'a number = that DXGI adapter index, text = the first GPU whose name contains it (e.g. \'A5000\'). '
+                    'tta_batched: true = the 3 flips of a tile in one network call (faster), false = one call per flip '
+                    '(same results; the log then times each flip). The provider and GPU actually used, and every '
+                    'detection\'s step times, are logged to %LOCALAPPDATA%\\MyUserApp\\logs\\fod-YYYY-MM.jsonl. '
+                    'cpu_threads: 0 = ONNX Runtime default (one per physical core). '
                     'tta false = 3x faster, not what NDEX validated. '
                     'NDEX deploy.json _comment: ' + deploy.get('_comment', ''),
         'models': models,
@@ -83,7 +88,9 @@ def main():
         'pixel_mm': 0.1,
         'tta': True,
         'execution_provider': 'auto',
+        'gpu_adapter': '',
         'cpu_threads': 0,
+        'tta_batched': True,
         'display_radius_factor': 1.8,
         'parts': deploy.get('parts', {}),
         'validated_parts': deploy.get('validated_parts', []),

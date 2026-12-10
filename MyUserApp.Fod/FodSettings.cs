@@ -23,6 +23,16 @@ namespace MyUserApp.Fod
         /// "auto" (default): DirectML on a DirectX 12 GPU if there is one, else the CPU; "cpu"; "directml".
         /// </summary>
         [JsonPropertyName("execution_provider")] public string ExecutionProvider { get; set; } = "auto";
+        /// <summary>
+        /// GPU for DirectML: "" (default) = the hardware adapter with the most video memory; a number = that DXGI
+        /// adapter index; text = the first adapter whose name contains it (e.g. "A5000"). See <see cref="FodGpu.Pick"/>.
+        /// </summary>
+        [JsonPropertyName("gpu_adapter")] public string GpuAdapter { get; set; } = "";
+        /// <summary>
+        /// Run the flipped tiles as one batch of 3 per network call (default, faster). false = one call per flip,
+        /// so the log shows each flip's time; same results.
+        /// </summary>
+        [JsonPropertyName("tta_batched")] public bool TtaBatched { get; set; } = true;
         /// <summary>CPU threads for ONNX Runtime (0 = its default: one per physical core).</summary>
         [JsonPropertyName("cpu_threads")] public int CpuThreads { get; set; } = 0;
         /// <summary>Drawn circle radius = factor x detection radius (NDEX's overlay draws 1.8 x r).</summary>

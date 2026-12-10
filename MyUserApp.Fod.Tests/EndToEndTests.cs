@@ -29,8 +29,22 @@ namespace MyUserApp.Fod.Tests
 
             var det = AutoDetector.Value;
             var r = det.DetectFile(src!);
-            _out.WriteLine($"{Path.GetFileName(src)}: {r.Detections.Count} alarms in {r.Elapsed.TotalSeconds:F1} s on {det.Provider}, part {r.Part}; {string.Join("; ", r.Warnings)}");
+            _out.WriteLine($"{Path.GetFileName(src)}: {r.Detections.Count} alarms in {r.Elapsed.TotalSeconds:F1} s on {det.ProviderDescription}, part {r.Part}; {string.Join("; ", r.Warnings)}");
+            if (det.ProviderNote != null) _out.WriteLine(det.ProviderNote);
             Assert.NotEmpty(r.Detections);
+            Assert.Equal(det.Provider, r.Provider);
+
+            // every step timed, and the log line written
+            Assert.NotNull(r.Timing);
+            _out.WriteLine(string.Join("  ", r.Timing!.Steps.Select(s => $"{s.Step} {s.Ms:F0}")));
+            foreach (var step in new[] { "read_decode", "half_size", "log1p", "blur_sigma60", "blur_sigma12", "channels_clip",
+                                         "tensor_copy", "flip_back_accumulate", "average_models", "peaks_nms", "merge" })
+                Assert.True(r.Timing.Contains(step), $"step {step} not timed");
+            foreach (var m in det.Settings.Models)
+                Assert.Contains(r.Timing.Steps, s => s.Step.StartsWith("infer:" + Path.GetFileNameWithoutExtension(m)));
+            string? log = FodLog.Append(FodLog.DetectionRecord(r), TestData.TempDir());
+            Assert.NotNull(log);
+            _out.WriteLine(File.ReadAllText(log!).Trim());
 
             var inspector = DicomAnnotationLayer.ReadEllipses(DicomFile.Open(src!).Dataset);
             // the inspector's FOD are among the alarms (the reason the detector exists)

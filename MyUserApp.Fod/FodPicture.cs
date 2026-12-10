@@ -15,13 +15,17 @@ namespace MyUserApp.Fod
 
         public sealed record Picture(float[] Pixels, int Width, int Height, bool ConvertedFromLog, int BitsStored);
 
-        public static Picture Read(string path)
+        /// <param name="timing">Gets "read_decode" (file, decoding, pixels to float) and "f15i_convert" (12-bit only).</param>
+        public static Picture Read(string path, FodTiming? timing = null)
         {
+            long t0 = FodTiming.Now;
             var file = DicomFile.Open(path, FileReadOption.ReadAll);
-            return Read(file.Dataset);
+            return Read(file.Dataset, timing, t0);
         }
 
-        public static Picture Read(DicomDataset ds)
+        public static Picture Read(DicomDataset ds, FodTiming? timing = null) => Read(ds, timing, FodTiming.Now);
+
+        static Picture Read(DicomDataset ds, FodTiming? timing, long t0)
         {
             if (ds.InternalTransferSyntax.IsEncapsulated)
                 ds = new FellowOakDicom.Imaging.Codec.DicomTranscoder(ds.InternalTransferSyntax, DicomTransferSyntax.ExplicitVRLittleEndian)
@@ -51,13 +55,16 @@ namespace MyUserApp.Fod
             }
             else throw new NotSupportedException($"{bitsAlloc}-bit pixels are not supported (8 or 16 only).");
 
+            timing?.Since("read_decode", t0);
             bool log = bitsStored == 12;            // fod/pixels.py is_log_dicom
+            long t1 = FodTiming.Now;
             if (log)
                 Parallel.For(0, rows, y =>
                 {
                     int o = y * cols;
                     for (int x = 0; x < cols; x++) px[o + x] = MathF.Exp((px[o + x] - LogC0) / LogA);
                 });
+            if (log) timing?.Since("f15i_convert", t1);
             return new Picture(px, cols, rows, log, bitsStored);
         }
 
