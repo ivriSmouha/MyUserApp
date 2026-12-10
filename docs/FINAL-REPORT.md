@@ -1,6 +1,6 @@
 # MyUserApp `fod-integration`: final report
 
-Branch `fod-integration`, from `master` at `07dc8fe` to `48cf3f6` (plus the commit that adds this report). Written on 2026-12-10 for work that continues offline at the station: everything needed is in this file, nothing links outside it.
+Branch `fod-integration`, from `master` at `07dc8fe` to `0f8590d`, plus the latest commit, which adds the H1/H2/R2-L9 tests and updates this report. Written on 2026-12-10 for work that continues offline at the station: everything needed is in this file, nothing links outside it.
 
 Contents: 1. Summary · 2. Open questions for the user · 3. What was fixed and how · 4. Manual checks on the station · 5. Appendix.
 
@@ -22,7 +22,7 @@ Contents: 1. Summary · 2. Open questions for the user · 3. What was fixed and 
 
 ### 1.2 Commits
 
-`07dc8fe..48cf3f6`: **27 commits** (9 for the integration, 18 for QA round 4, including the FIXES.md bookkeeping commits), plus the commit that adds this report. Nothing has been pushed. The full list is in appendix 5.3.
+`07dc8fe..0f8590d`: **28 commits** (9 for the integration, 18 for QA round 4 including the FIXES.md bookkeeping commits, 1 for this report), plus the latest commit, which adds the H1/H2/R2-L9 tests. Nothing has been pushed. The full list is in appendix 5.3.
 
 ### 1.3 Final counts (QA round 4)
 
@@ -36,12 +36,12 @@ Contents: 1. Summary · 2. Open questions for the user · 3. What was fixed and 
 
 ### 1.4 Tests
 
-Final run on commit `0ada25b` (no code changed after it), Release build: 0 errors, 409 warnings.
+Final run on the final code, Release build, 0 errors, 409 warnings. The app code has not changed since `0ada25b`; the later commits add the report and tests only (the last one adds `ResidualTests` for H1, H2 and R2-L9).
 
 | Suite | DirectML (GPU) | Forced CPU (`FOD_PROVIDER=cpu`) |
 |---|---|---|
-| MyUserApp.Tests (app: editor, exports, data files, security, design gaps) | 148 / 148 | 148 / 148 |
-| MyUserApp.Fod.Tests (detector units, NDEX parity, DICOM round trip, end to end) | 72 / 72 (5 min 49 s) | 72 / 72 (6 min 53 s) |
+| MyUserApp.Tests (app: editor, exports, data files, security, design gaps) | 178 / 178 | 178 / 178 |
+| MyUserApp.Fod.Tests (detector units, NDEX parity, DICOM round trip, end to end) | 72 / 72 (7 min 42 s) | 72 / 72 (9 min 27 s) |
 
 The round-4 sandbox tests were copied and adapted into these suites (the QA folder itself was not changed).
 
@@ -399,7 +399,7 @@ Test names are `Class.Method` in `MyUserApp.Tests` or `MyUserApp.Fod.Tests`.
 - **After:** The default Test Date is a Gregorian yyyy-MM-dd date in every Windows language.
 - **How:** Default Test Date written with the invariant (Gregorian) calendar, ISO yyyy-MM-dd.
 - **Commit:** `ce22530` · **Status:** fixed
-- **Tests:** gap: no automated test (a one-line change to an invariant-culture date format)
+- **Tests:** `ResidualTests.R2L9_DefaultTestDate_IsGregorianIso_InEveryCulture`
 
 #### D5: Add/Remove per option list
 
@@ -631,7 +631,7 @@ Test names are `Class.Method` in `MyUserApp.Tests` or `MyUserApp.Fod.Tests`.
 - **After:** A running detection shows progress (elapsed and estimated time) and has a Cancel button; other pictures can be viewed meanwhile, and a result that arrives on another picture can be undone there. Closing during a run asks once.
 - **How:** Progress with elapsed time and estimate, a Cancel button (overlay and status area), the overlay only over the analysed picture, undo history per picture (a result that lands off screen is undoable there), Finish/close while running asks once (stop / keep working). The detector waits on a cancellable semaphore.
 - **Commit:** `c970ff7` · **Status:** fixed
-- **Tests:** `DetectionTests.R4M4_UndoHistory_StaysWithItsPicture`, `DetectionTests.R4M4_SwitchingImageDuringDetect_ResultLandsOnTheAnalysedImage_UndoableThere_OverlayOnlyThere`, `DetectionTests.R4M4_Cancel_StopsTheRun_NothingChanges`, `DetectionTests.R4M4_FinishWhileDetecting_AsksOnce_NoKeepsWorking_YesStops`, `RobustnessTests.R4M4_Cancel_StopsADetection_AndTheNextOneWorks`, `DetectionTests.R4M1_DetectAgain_KeepsAiCirclesTheInspectorAdjusted_AndDoesNotDuplicateThem`
+- **Tests:** `DetectionTests.R4M4_UndoHistory_StaysWithItsPicture`, `DetectionTests.R4M4_SwitchingImageDuringDetect_ResultLandsOnTheAnalysedImage_UndoableThere_OverlayOnlyThere`, `DetectionTests.R4M4_Cancel_StopsTheRun_NothingChanges`, `DetectionTests.R4M4_FinishWhileDetecting_AsksOnce_NoKeepsWorking_YesStops`, `RobustnessTests.R4M4_Cancel_StopsADetection_AndTheNextOneWorks`
 
 #### R4-M1: Detect again throws away adjusted AI circles
 
@@ -639,7 +639,7 @@ Test names are `Class.Method` in `MyUserApp.Tests` or `MyUserApp.Fod.Tests`.
 - **After:** Detect again keeps AI circles the inspector moved or resized and replaces only untouched ones; the result line says how many were kept.
 - **How:** Detect again replaces only untouched AI circles; adjusted ones are kept and a new alarm inside a kept circle is not added again; the result line says how many were kept.
 - **Commit:** `c970ff7` · **Status:** fixed
-- **Tests:** `DetectionTests.R4M1_DetectAgain_KeepsAiCirclesTheInspectorAdjusted_AndDoesNotDuplicateThem`, `DetectionTests.R4M2_AdjustedCircle_IsSavedInTheReport`, `R4M1_DetectAgain_*`
+- **Tests:** `DetectionTests.R4M1_DetectAgain_KeepsAiCirclesTheInspectorAdjusted_AndDoesNotDuplicateThem`, `R4M1_DetectAgain_*`
 
 #### R4-M2: A moved AI circle keeps no record of the adjustment
 
@@ -763,7 +763,7 @@ Test names are `Class.Method` in `MyUserApp.Tests` or `MyUserApp.Fod.Tests`.
 - **After:** Circles already stored in a DICOM (for example the original inspector circles) are visible in the editor, read-only in their own colour; re-saving no longer duplicates them.
 - **How:** Circles stored in a DICOM are shown read-only in their own colour (never edited, saved into the report or exported twice). Saving skips circles the layer already has (±0.5 px); stored elements stay byte-for-byte.
 - **Commit:** `8302464` · **Status:** fixed
-- **Tests:** `EditorGeometryTests.R4M6_EditorShowsTheCirclesStoredInTheDicom_ReadOnly`, `EditorGeometryTests.R4M6_SavingAnAlreadySavedDicom_DoesNotDuplicateTheCircles_StoredBytesKept`, `EditorGeometryTests.M5_Save_SaysHowManyPicturesAreNotReviewed_WithoutAsking`
+- **Tests:** `EditorGeometryTests.R4M6_EditorShowsTheCirclesStoredInTheDicom_ReadOnly`, `EditorGeometryTests.R4M6_SavingAnAlreadySavedDicom_DoesNotDuplicateTheCircles_StoredBytesKept`
 
 #### R4-L3: Compressed DICOM can't be opened; codec package not registered
 
@@ -779,7 +779,7 @@ Test names are `Class.Method` in `MyUserApp.Tests` or `MyUserApp.Fod.Tests`.
 - **After:** The combined L+R report uses the right pair of reports; when two reports of the same side match, the newest is used and the user is told which.
 - **How:** Residual fixed: when two reports of the same side match, the newest is used and the user is told which.
 - **Commit:** `8302464` · **Status:** fixed
-- **Tests:** `MediumTests.M13_* (one L and one R report). Gap: no automated test for the choice of the newest of two same-side reports; manual check`
+- **Tests:** `ResidualTests.H1_TwoReportsForOneSide_TheNewestIsUsed_AndTheUserIsTold`, `ResidualTests.H1_OneReportPerSide_NoNoteAboutDuplicates`, `MediumTests.M13_*`
 
 #### H2: Combined report never works with default side names
 
@@ -787,7 +787,7 @@ Test names are `Class.Method` in `MyUserApp.Tests` or `MyUserApp.Fod.Tests`.
 - **After:** The combined report works with old side names too (Left/Right, L/R and the Hebrew names).
 - **How:** Residual fixed: the side is read as L/R, Left/Right or the Hebrew names (and from the report name when the field is empty).
 - **Commit:** `8302464` · **Status:** fixed
-- **Tests:** `MediumTests.M13_* (sides "L"/"R"). Gap: no automated test for the Left/Right and Hebrew side names; manual check`
+- **Tests:** `ResidualTests.H2_SideField_IsReadInEveryKnownSpelling`, `ResidualTests.H2_EmptySideField_FallsBackToTheReportName_AndAFilledFieldWins`, `ResidualTests.H2_CombinedReport_WithOldOrHebrewSideNames_IsMade`, `ResidualTests.H2_FolderWithoutOneSide_SaysSo_AndMakesNothing`, `MediumTests.M13_*`
 
 #### M15: No global exception handling and no logging
 
@@ -1365,7 +1365,7 @@ These need the real station (RTX A5000, its Windows accounts, Excel, the real Re
 1. In Admin Panel, add the sides "Left" and "Right" (or use the Hebrew names), and create an L report with side Left and an R report with side Right for the same tail number and test date; make the combined report from their Hub folder.
 2. Create a second L report for the same tail and date (so there are two L reports) and make the combined report again.
 
-**Expected:** 1: the combined report is made, with the left statuses in the I column and the right ones in the D column. 2: the newest L report is used, and a message names the reports that were used. These two cases have no automated test.
+**Expected:** 1: the combined report is made, with the left statuses in the I column and the right ones in the D column. 2: the newest L report is used, and a message names the reports that were used. These cases are also covered automatically now (`ResidualTests.H1_*`, `ResidualTests.H2_*`); this check confirms them with the station's own option lists.
 
 ### Check 14. Disable and enable a user (G-8)
 
@@ -1417,7 +1417,7 @@ dotnet test MyUserApp.Fod.Tests -c Release --no-build
 
 - `FOD_REFERENCE` is made once with `tools\.venv\Scripts\python tools\ndex_reference.py --device cpu --out <dir> <FOD_SAMPLES>\*.dcm`.
 - `FOD_PROVIDER=cpu` forces the CPU, for the second run.
-- Expected: 148/148 and 72/72 on each provider. The detector suite takes about 6–7 minutes, mostly the CPU parity runs.
+- Expected: 178/178 and 72/72 on each provider. The detector suite takes about 6–10 minutes, mostly the CPU parity runs.
 - The app tests use a temporary data folder and a fake Recycle Bin: they never touch real data.
 
 ### 5.3 Commits
@@ -1451,4 +1451,5 @@ dotnet test MyUserApp.Fod.Tests -c Release --no-build
 | `a141784` | D6, D7, R2-L7, L10, hygiene: shared helpers, one DICOM rule, editor view model split |
 | `0ada25b` | FIXES.md: commit ids for a141784 |
 | `48cf3f6` | FIXES.md: final test run, R3-L2 marked not changed |
-| (this report) | docs: final report (Markdown and self-contained HTML) |
+| `0f8590d` | docs: final report of the FOD integration and QA round 4 (Markdown + offline HTML) |
+| (latest) | tests: H1/H2 combined-report residuals and R2-L9 default test date; FIXES.md and this report updated |

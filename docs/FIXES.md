@@ -52,8 +52,8 @@ Product decisions taken while fixing are listed at the end.
 | M14 | Data location depends on the working directory / program folder | Still present | fixed | f791a77 | One data folder: MYUSERAPP_DATA_ROOT, else data_root.txt next to the program, else %ProgramData%\MyUserApp (shared by all Windows users). On first start the old users/reports/options and ReportImages are copied there from the working directory or program folder (nothing deleted, runs once, user told). Unwritable folder → warning at start. |
 | R3-H1 | Photos stored by absolute path in the program folder | Still present | fixed | f791a77 | Photo paths inside the data folder are stored relative to it; old absolute ReportImages paths are remapped to the migrated copy. Missing pictures are listed when a report opens; their circles and status stay. |
 | H7 | One undecodable image makes Save crash | Changed | fixed | 4d2a0c1 | An undecodable picture is skipped and listed with the reason in the one completion message; the others are exported. |
-| H1 | Combined report groups by type | Fixed (main trigger) | fixed | 8302464 | Residual fixed: when two reports of the same side match, the newest is used and the user is told which. |
-| H2 | Combined report never works with default side names | Fixed for new installs | fixed | 8302464 | Residual fixed: the side is read as L/R, Left/Right or the Hebrew names (and from the report name when the field is empty). |
+| H1 | Combined report groups by type | Fixed (main trigger) | fixed | 8302464 | Residual fixed: when two reports of the same side match, the newest is used and the user is told which. Tests: `ResidualTests.H1_TwoReportsForOneSide_TheNewestIsUsed_AndTheUserIsTold`, `ResidualTests.H1_OneReportPerSide_NoNoteAboutDuplicates` (added later, tests only). |
+| H2 | Combined report never works with default side names | Fixed for new installs | fixed | 8302464 | Residual fixed: the side is read as L/R, Left/Right or the Hebrew names (and from the report name when the field is empty). Tests: `ResidualTests.H2_SideField_IsReadInEveryKnownSpelling` (17 cases), `ResidualTests.H2_EmptySideField_FallsBackToTheReportName_AndAFilledFieldWins`, `ResidualTests.H2_CombinedReport_WithOldOrHebrewSideNames_IsMade` (3 cases), `ResidualTests.H2_FolderWithoutOneSide_SaysSo_AndMakesNothing` (added later, tests only). |
 | M15 | No global exception handling and no logging | Still present | fixed | 8302464 | App hooks DispatcherUnhandledException (logged, message says unsaved work is still open, app keeps running), TaskScheduler.UnobservedTaskException and AppDomain.UnhandledException; all go to the app log. async void handlers catch and log. |
 | M10 | Closing with unsaved changes asks twice | Still present | fixed | fb155af | After "No" the editor is back to the saved state, so it is not dirty and a second close doesn't ask. |
 | M3 | UI selection state saved and changes export colours | Still present | fixed | fb155af, 4d2a0c1 | Selection not saved; exports draw circles in the author's colour (the selected one too). Test: `M3_ExportedColour_IsTheAuthorColour_EvenWhenSelected`. |
@@ -86,7 +86,7 @@ Product decisions taken while fixing are listed at the end.
 | L2 | Thumbnail converter throws on a corrupt image | Fixed | was fixed | | |
 | R3-L4 | Timestamps from the local clock | Still present | fixed | 2fcccf4 | Start-up warns when the computer clock is behind the newest saved report. Stored times stay local with their UTC offset (System.Text.Json writes it), so they are unambiguous. |
 | L10 | Build warnings | Worse | partly | a141784 | CS0105, CS1998 and CS0618 fixed; nullable annotations added where they are certain (events, ICommand signatures, optional null parameters): 471 → 409 warnings (about 205 unique, all nullable warnings in code written before nullable checking). The rest need a look at each place; TreatWarningsAsErrors is not turned on. |
-| R2-L9 | Default Test Date uses the culture's calendar | Still present | fixed | ce22530 | Default Test Date written with the invariant (Gregorian) calendar, ISO yyyy-MM-dd. |
+| R2-L9 | Default Test Date uses the culture's calendar | Still present | fixed | ce22530 | Default Test Date written with the invariant (Gregorian) calendar, ISO yyyy-MM-dd. Tests: `ResidualTests.R2L9_DefaultTestDate_IsGregorianIso_InEveryCulture` (he-IL with the Hebrew calendar, he-IL, ar-SA, th-TH, fa-IR, en-US; added later, tests only). |
 | R2-L2 | Look-alike user names accepted | Still present | fixed | 2fcccf4 | New user names are normalised (NFKC, invisible characters removed, spaces collapsed), limited to letters, digits, spaces and . _ -, and compared in that form (look-alikes refused). |
 | R2-L11 | Light theme has no selection colours | Still present | fixed | 2fcccf4 | Light theme defines the selection colours like the dark theme. |
 | L5 | Admin input validation | Still present | fixed | 85f0531 | Options: trimmed, blank refused, duplicates found case-insensitively (ce22530). Admin panel: the Add buttons and Add User stay disabled for blank or whitespace input. |
@@ -179,11 +179,11 @@ Each was taken as the safest user-preserving option; the Command Center or the u
 31. **User names:** letters (any script), digits, spaces and . _ - (max 40), normalised; existing names are not changed.
 32. **R3-L2** (trailing colons in the Hebrew PDF labels) was "Not re-tested" in round 4 and is outside the brief; not changed. It needs a look at a real PDF with a Hebrew reader.
 
-## Final test run (commit 0ada25b, Release build, 0 errors, 409 warnings)
+## Final test run (app code as at 0ada25b; tests added later, including ResidualTests; Release build, 0 errors, 409 warnings)
 
 | Suite | DirectML (GPU) | Forced CPU (`FOD_PROVIDER=cpu`) |
 |---|---|---|
-| MyUserApp.Tests | 148 / 148 | 148 / 148 |
-| MyUserApp.Fod.Tests (NDEX parity, DICOM round trip, API) | 72 / 72 (5 m 49 s) | 72 / 72 (6 m 53 s) |
+| MyUserApp.Tests | 178 / 178 | 178 / 178 |
+| MyUserApp.Fod.Tests (NDEX parity, DICOM round trip, API) | 72 / 72 (7 m 42 s) | 72 / 72 (9 m 27 s) |
 
 Progress notes after each group are kept in this file (with commit ids) instead of being sent as messages.

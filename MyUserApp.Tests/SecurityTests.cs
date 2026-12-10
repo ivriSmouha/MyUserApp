@@ -155,6 +155,7 @@ namespace MyUserApp.Tests
         {
             Sta.Run(async () =>
             {
+                UserService.Instance.Reload();         // a fresh list: an earlier test's admin panel bound the old one on its own thread
                 foreach (var n in new[] { "insp-a", "insp-b" })
                     if (!UserService.Instance.Users.Any(u => u.Username == n))
                         UserService.Instance.AddUser(new UserModel { Username = n, PasswordHash = PasswordHasher.Hash("pass-" + n) });
