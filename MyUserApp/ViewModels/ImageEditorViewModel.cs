@@ -1640,13 +1640,16 @@ namespace MyUserApp.ViewModels
             }
 
             IsAiLoading = true; // מפעיל את ה-ProgressBar ומציג את מסך הטעינה
-            AiStatusText = $"Detecting FOD in {Path.GetFileName(path)}...";
+            var service = FodDetectionService.Instance;
+            AiStatusText = service.IsWarmingUp
+                ? $"Preparing the detector (first start), then detecting FOD in {Path.GetFileName(path)}..."
+                : $"Detecting FOD in {Path.GetFileName(path)}...";
             try
             {
-                var service = FodDetectionService.Instance;
-                var result = await service.DetectAsync(path);
+                var detection = await service.DetectForEditorAsync(path);
+                var result = detection.Result;
                 var detector = service.GetDetector();
-                var aiAnnotations = FodDetectionService.ToAnnotations(result, detector.Settings.DisplayRadiusFactor);
+                var aiAnnotations = detection.Annotations;
 
                 // the image may have been removed from the report while the detector ran
                 if (!_report.ImagePaths.Contains(path) && !ImageThumbnails.Any(t => t.FilePath == path))
@@ -1673,10 +1676,12 @@ namespace MyUserApp.ViewModels
                 }
 
                 string where = SelectedImage?.FilePath == path ? "" : $" ({Path.GetFileName(path)})";
-                string summary = result.Detections.Count == 0
-                    ? $"FOD detection{where}: no alarms above {result.Threshold:0.###}"
-                    : $"FOD detection{where}: {result.Detections.Count} alarm(s), top score {result.Detections[0].Score:0.00}";
-                summary += $" | {result.Elapsed.TotalSeconds:0.0} s on {detector.Provider}";
+                double seconds = (result.Timing?["total"] ?? result.Elapsed.TotalMilliseconds) / 1000.0;
+                string device = result.Provider == "DirectML" ? "GPU" : "CPU";
+                string summary = $"Detected {result.Detections.Count}{where} in {seconds:0.0} s ({device})";
+                summary += result.Detections.Count == 0
+                    ? $" | nothing above {result.Threshold:0.###}"
+                    : $" | top score {result.Detections[0].Score:0.00}";
                 if (result.Part != null) summary += $" | part {result.Part}";
                 var notes = result.Warnings.ToList();
                 if (detector.ProviderNote != null) notes.Add(detector.ProviderNote);
