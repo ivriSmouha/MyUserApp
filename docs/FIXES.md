@@ -84,14 +84,14 @@ Product decisions taken while fixing are listed at the end.
 | M6 | Report Entry drops the Test Date | Fixed | was fixed | | |
 | L1 | Thumbnails decode at full resolution | Worse | fixed | 8302464 | See R4-M5. |
 | L2 | Thumbnail converter throws on a corrupt image | Fixed | was fixed | | |
-| R3-L4 | Timestamps from the local clock | Still present | fixed | (this) | Start-up warns when the computer clock is behind the newest saved report. Stored times stay local with their UTC offset (System.Text.Json writes it), so they are unambiguous. |
+| R3-L4 | Timestamps from the local clock | Still present | fixed | 2fcccf4 | Start-up warns when the computer clock is behind the newest saved report. Stored times stay local with their UTC offset (System.Text.Json writes it), so they are unambiguous. |
 | L10 | Build warnings | Worse | pending | | |
 | R2-L9 | Default Test Date uses the culture's calendar | Still present | fixed | ce22530 | Default Test Date written with the invariant (Gregorian) calendar, ISO yyyy-MM-dd. |
-| R2-L2 | Look-alike user names accepted | Still present | fixed | (this) | New user names are normalised (NFKC, invisible characters removed, spaces collapsed), limited to letters, digits, spaces and . _ -, and compared in that form (look-alikes refused). |
-| R2-L11 | Light theme has no selection colours | Still present | fixed | (this) | Light theme defines the selection colours like the dark theme. |
+| R2-L2 | Look-alike user names accepted | Still present | fixed | 2fcccf4 | New user names are normalised (NFKC, invisible characters removed, spaces collapsed), limited to letters, digits, spaces and . _ -, and compared in that form (look-alikes refused). |
+| R2-L11 | Light theme has no selection colours | Still present | fixed | 2fcccf4 | Light theme defines the selection colours like the dark theme. |
 | L5 | Admin input validation | Still present | fixed | 85f0531 | Options: trimmed, blank refused, duplicates found case-insensitively (ce22530). Admin panel: the Add buttons and Add User stay disabled for blank or whitespace input. |
 | L9 | Role checks case-sensitive | Still present | fixed | 85f0531 | UserService.SameName (case and spaces ignored) used for every role check: editor, Hub roles, report list, login. |
-| R3-L3 | Exported images lose colour profile and capture time | Still present | fixed | (this) | Photos are decoded into sRGB (their ICC profile is applied); exported JPEGs carry the source EXIF block with the orientation set to upright. |
+| R3-L3 | Exported images lose colour profile and capture time | Still present | fixed | 2fcccf4 | Photos are decoded into sRGB (their ICC profile is applied); exported JPEGs carry the source EXIF block with the orientation set to upright. |
 | R2-L7 | Misleading export error for long names | Still present | partly | 4d2a0c1 | Folder names are capped at 60 characters and errors say "the file or folder name is too long". Option length is not limited when an option is added. |
 | L8 | "Save complete" box asks a question | Still present | fixed | 4d2a0c1 | The completion box says what was saved and exported where ("2 of 3 picture(s) exported ... Folder: ...") and lists what was not, with reasons. |
 | L3 | Rotation not saved but marks dirty | Still present | fixed | fb155af | Rotation is a view setting: no longer an unsaved change (it is still not saved, as before). |
@@ -100,18 +100,18 @@ Product decisions taken while fixing are listed at the end.
 | R2-L4 | Report creator opened as Inspector | Still present | fixed | 85f0531 | After Submit the creator opens the report in the role it gives them (inspector, verifier or both); a creator who is not assigned goes to the Hub with a message. |
 | L6 | Dead and unfinished code | Worse | fixed | 85f0531 | Removed: ImageExportService, MockAnnotationService, 10 unused converters, DashboardViewModel, the editor's Excel copy and unused user list, Models/ImageItemModel (GetOrCreateReportImageFolder was already gone); stale Compile Remove entries dropped. |
 | R3-L2 | Trailing colons in Hebrew PDF labels | Not re-tested | pending | | |
-| L7 | Deleting a project leaves its folders | Still present | fixed | (this) | Deleting permanently sends the report's picture folders (unless another report uses them) and its export folder to the Recycle Bin; a copy of the record stays in deleted-reports\. |
+| L7 | Deleting a project leaves its folders | Still present | fixed | 2fcccf4 | Deleting permanently sends the report's picture folders (unless another report uses them) and its export folder to the Recycle Bin; a copy of the record stays in deleted-reports\. |
 | R2-L5 | Hub "Next" past the end | Still present | fixed | 85f0531 | Hub Next/Previous only move inside the list; the index is clamped before use. |
 | R2-L6 | Two queued Submit commands create two reports | Still present | fixed | 8302464 | Submit ignores a second click while one runs. |
 | R3-L1 | Failed submit leaves copied images | Still present | fixed | 8302464 | A report that can't be saved is not kept in memory and its copied pictures are removed. |
 | R2-L3 | Every copy fails, report still created | Still present | fixed | 8302464 | If no picture could be copied no empty report is created; partial failures are listed in one message. |
-| R2-L10 | Accessibility gaps | Still present | fixed | (this) | Buttons and inputs with a tooltip have AutomationProperties.Name; grids and tree named; thumbnails, reports and folders have readable names (ToString); Enter opens the selected report in the Hub tree and list. |
-| R2-L8 | Dates always in US format | Still present | fixed | (this) | Hub dates shown as yyyy-MM-dd HH:mm (unambiguous in every locale). |
-| G-6 | Any assignee can delete a whole report | Still present | fixed | (this) | Hub Delete hides the report (IsDeleted, DeletedBy, DeletedAt) and audits it; Admin Panel → Deleted Reports restores it or deletes it permanently. |
-| G-8 | Deleting a user rewrites past reports | Still present | fixed | (this) | Users are disabled, not deleted (IsActive): names stay on past reports, login refused, not offered for new work, Enable undoes it; the last active admin can't be disabled. Reports already rewritten by older versions are not changed back. |
-| G-12 | Either role can flip a status, no record | Still present | fixed | (this) | Each saved status change records who and when (StatusChangedBy) and goes to the audit log; both roles may still change statuses. |
-| G-5 | No audit trail, sign-off or locked state | Still present | fixed | (this) | Append-only audit\audit-yyyy.jsonl (UTC, user, action, report, detail): logins, report created/saved/deleted/restored/removed, status changes, assignments, users added/disabled/enabled, password changes. A signed/locked report state is not added (see decisions). |
-| G-24 | No app/detector version stored | Still present | fixed | (this) | Reports store AppVersion and SchemaVersion (2) on every save; AI notes name the detector (model checksums, threshold) and the app version. |
+| R2-L10 | Accessibility gaps | Still present | fixed | 2fcccf4 | Buttons and inputs with a tooltip have AutomationProperties.Name; grids and tree named; thumbnails, reports and folders have readable names (ToString); Enter opens the selected report in the Hub tree and list. |
+| R2-L8 | Dates always in US format | Still present | fixed | 2fcccf4 | Hub dates shown as yyyy-MM-dd HH:mm (unambiguous in every locale). |
+| G-6 | Any assignee can delete a whole report | Still present | fixed | 2fcccf4 | Hub Delete hides the report (IsDeleted, DeletedBy, DeletedAt) and audits it; Admin Panel → Deleted Reports restores it or deletes it permanently. |
+| G-8 | Deleting a user rewrites past reports | Still present | fixed | 2fcccf4 | Users are disabled, not deleted (IsActive): names stay on past reports, login refused, not offered for new work, Enable undoes it; the last active admin can't be disabled. Reports already rewritten by older versions are not changed back. |
+| G-12 | Either role can flip a status, no record | Still present | fixed | 2fcccf4 | Each saved status change records who and when (StatusChangedBy) and goes to the audit log; both roles may still change statuses. |
+| G-5 | No audit trail, sign-off or locked state | Still present | fixed | 2fcccf4 | Append-only audit\audit-yyyy.jsonl (UTC, user, action, report, detail): logins, report created/saved/deleted/restored/removed, status changes, assignments, users added/disabled/enabled, password changes. A signed/locked report state is not added (see decisions). |
+| G-24 | No app/detector version stored | Still present | fixed | 2fcccf4 | Reports store AppVersion and SchemaVersion (2) on every save; AI notes name the detector (model checksums, threshold) and the app version. |
 
 ## Duplicate code (section 4)
 
