@@ -8,7 +8,7 @@ namespace MyUserApp.Fod
     /// the stored values as they are (no rescale, no MONOCHROME1 inversion, like fod/dcm.py), and 12-bit pictures
     /// (DICOM exports of F-15I .idx files, values = log of the dose) converted with dose = exp((value + 1000) / 480).
     /// </summary>
-    public static class FodPicture
+    internal static class FodPicture
     {
         public const float LogA = 480f;       // fod/pixels.py LOG_A: values per factor e of dose
         public const float LogC0 = -1000f;    // fod/pixels.py LOG_C0

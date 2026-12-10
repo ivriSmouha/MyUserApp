@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 namespace MyUserApp.Fod
 {
     /// <summary>A graphics adapter as DXGI lists it. <see cref="Index"/> is the DirectML device id.</summary>
-    public sealed record FodGpuAdapter(int Index, string Name, long DedicatedVideoMemory, bool IsSoftware, uint VendorId)
+    internal sealed record FodGpuAdapter(int Index, string Name, long DedicatedVideoMemory, bool IsSoftware, uint VendorId)
     {
         public override string ToString() =>
             $"{Name} (adapter {Index}, {DedicatedVideoMemory / (1024 * 1024)} MB)";
@@ -14,7 +14,7 @@ namespace MyUserApp.Fod
     /// Lists the graphics adapters (DXGI, the list DirectML's device id indexes: ONNX Runtime opens adapter
     /// <c>EnumAdapters1(device_id)</c>) and picks the one the settings ask for.
     /// </summary>
-    public static class FodGpu
+    internal static class FodGpu
     {
         /// <summary>All adapters in DXGI order, software ones (Microsoft Basic Render Driver) included.</summary>
         public static List<FodGpuAdapter> ListAdapters()

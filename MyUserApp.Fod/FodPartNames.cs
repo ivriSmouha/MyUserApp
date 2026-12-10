@@ -11,7 +11,7 @@ namespace MyUserApp.Fod
     /// (1-6 -> 7-12, 7 -> 11A, 8 -> 12A, 9-18 -> 13-22; 19-23 are not F-15 parts).</item>
     /// </list>
     /// </summary>
-    public static class FodPartNames
+    internal static class FodPartNames
     {
         static readonly Regex AppStyle = new(@"^(?<side>[LR])(?<num>\d{1,2})(?<suf>[AH])?(?=$|[_\s\-.])", RegexOptions.IgnoreCase);
         static readonly Regex NdexStyle = new(@"^(?<num>\d{1,2})(?<suf>[AH])?(?<side>[LR])(?=$|[_\s\-.])", RegexOptions.IgnoreCase);

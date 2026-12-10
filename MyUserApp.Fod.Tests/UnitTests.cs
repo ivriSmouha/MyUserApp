@@ -1,4 +1,5 @@
 using FellowOakDicom;
+using MyUserApp.DicomAnnotations;
 using FellowOakDicom.IO.Buffer;
 using Xunit;
 

@@ -80,7 +80,7 @@ namespace MyUserApp.Fod.Tests
         }
 
         /// <summary>Greedy one-to-one match within PosTol; returns matched count, worst differences, unmatched (both sides).</summary>
-        static (int, double, double, double, int) Match(List<FodDetection> got, RefDet[] want)
+        static (int, double, double, double, int) Match(List<FodAlarm> got, RefDet[] want)
         {
             var used = new bool[got.Count];
             int matched = 0; double dPos = 0, dS = 0, dR = 0;

@@ -12,7 +12,7 @@ using System.Windows;
 using FellowOakDicom;
 using MyUserApp.Models;
 using FellowOakDicom.Imaging;
-using MyUserApp.Fod;
+using MyUserApp.DicomAnnotations;
 
 using System.Windows.Input; // Added for Cursor support
 
@@ -54,8 +54,18 @@ namespace MyUserApp.ViewModels
         private Dictionary<string, List<AnnotationModel>> _origAnnotationsByImage;
 
         // User interaction state
-        private enum InteractionMode { None, Drawing, Panning }
+        private enum InteractionMode { None, Drawing, Panning, Moving, Resizing }
         private InteractionMode _currentMode = InteractionMode.None;
+
+        // moving / resizing a circle: the circle, its geometry when the drag started, where it was grabbed
+        private AnnotationModel _editTarget;
+        private (double X, double Y, double R) _editBefore;
+        private SKPoint _editGrab;              // relative image point
+        private SKPoint _editGrabScreen;        // canvas point, for the drag threshold
+        private bool _editDragging;
+
+        // the DICOM picture on screen as the loader opened it (handed to the FOD detector)
+        private (string Path, DicomFile File)? _loadedDicom;
         private SKPoint _interactionStartPoint;
         private SKPoint _panStartOffset;
         private AnnotationModel _previewAnnotation;
@@ -459,7 +469,6 @@ namespace MyUserApp.ViewModels
                     CenterX = a.CenterX,
                     CenterY = a.CenterY,
                     Radius = a.Radius,
-                    Score = a.Score,
                     IsSelected = a.IsSelected
                 }).ToList()
             );
@@ -516,6 +525,7 @@ namespace MyUserApp.ViewModels
         {
             _currentBitmap?.Dispose();
             _currentBitmap = null;
+            _loadedDicom = null;
 
             if (SelectedImage == null || !File.Exists(SelectedImage.FilePath))
             {
@@ -532,9 +542,12 @@ namespace MyUserApp.ViewModels
                 // === טעינת קובץ DICOM ===
                 if (ext == ".dcm" || ext == ".dicom")
                 {
+                    string loadingPath = SelectedImage.FilePath;
+                    DicomFile loadedFile = null;
                     _currentBitmap = await Task.Run(() =>
                     {
                         var file = DicomFile.Open(SelectedImage.FilePath);
+                        loadedFile = file;
                         var dicomImage = new DicomImage(file.Dataset);
                         IImage image = dicomImage.RenderImage();
 
@@ -549,6 +562,8 @@ namespace MyUserApp.ViewModels
 
                         return bitmap;
                     });
+                    // the opened picture, handed to the FOD detector so it does not read the file again
+                    _loadedDicom = loadedFile != null && SelectedImage?.FilePath == loadingPath ? (loadingPath, loadedFile) : null;
                 }
                 else
                 {
@@ -878,7 +893,7 @@ namespace MyUserApp.ViewModels
                 return;
             }
 
-            bool isDicom = FodPicture.IsDicomPath(item.FilePath);
+            bool isDicom = IsDicomFile(item.FilePath);
             var saveFileDialog = new SaveFileDialog
             {
                 Filter = isDicom
@@ -1020,7 +1035,6 @@ namespace MyUserApp.ViewModels
                             CenterX = a.CenterX,
                             CenterY = a.CenterY,
                             Radius = a.Radius,
-                            Score = a.Score,
                             IsSelected = a.IsSelected
                         })
                     );
@@ -1133,13 +1147,6 @@ namespace MyUserApp.ViewModels
                     float circleY = (float)((annotation.CenterY - 0.5) * _currentBitmap.Height);
                     float circleR = (float)(annotation.Radius * _currentBitmap.Width);
                     canvas.DrawOval(circleX, circleY, circleR, circleR, paint);
-
-                    // detector score next to AI circles (as NDEX's overlay shows it)
-                    if (!isPreview && annotation.Author == AuthorType.AI && annotation.Score.HasValue)
-                    {
-                        using var textPaint = new SKPaint { IsAntialias = true, Color = paint.Color, TextSize = 14 / _zoomScale };
-                        canvas.DrawText(annotation.Score.Value.ToString("0.00"), circleX + circleR + 4 / _zoomScale, circleY, textPaint);
-                    }
                 }
             }
             canvas.Restore();
@@ -1190,9 +1197,10 @@ namespace MyUserApp.ViewModels
                     }
                     else if (IsAnnotationEditable(clickedAnnotation))
                     {
-                        // בחירת עיגול קיים
+                        // בחירת עיגול קיים; גרירה מזיזה אותו, גרירה מהשפה משנה את גודלו
+                        // select an existing circle; dragging it moves it, dragging its rim resizes it
                         SelectedAnnotation = clickedAnnotation;
-                        _currentMode = InteractionMode.None;
+                        BeginEdit(clickedAnnotation, imagePoint.Value, new SKPoint(x, y));
                     }
                 }
                 else
@@ -1220,6 +1228,10 @@ namespace MyUserApp.ViewModels
                     _panOffset = new SKPoint(_panStartOffset.X + (x - _interactionStartPoint.X), _panStartOffset.Y + (y - _interactionStartPoint.Y));
                     InvalidateCanvas();
                     break;
+                case InteractionMode.Moving:
+                case InteractionMode.Resizing:
+                    UpdateEdit(x, y);
+                    break;
                 case InteractionMode.Drawing:
                     SKPoint? currentImagePoint = ScreenToImageCoordinates(new SKPoint(x, y));
                     if (currentImagePoint == null || _previewAnnotation == null) return;
@@ -1243,6 +1255,14 @@ namespace MyUserApp.ViewModels
             // MODIFIED: Reset the cursor to the default arrow.
             CurrentCanvasCursor = _defaultCursor;
 
+            if (_editTarget != null)       // a move or resize ends (also if a right press turned the drag into panning)
+            {
+                var a = _editTarget;
+                var after = (a.CenterX, a.CenterY, a.Radius);
+                if (after != _editBefore)
+                    ExecuteCommand(new ChangeAnnotationGeometryCommand(a, _editBefore, after));   // undoable
+                _editTarget = null;
+            }
             if (_currentMode == InteractionMode.Drawing && _previewAnnotation != null)
             {
                 if (_currentBitmap != null && _previewAnnotation.Radius * _currentBitmap.Width > 5)
@@ -1625,7 +1645,7 @@ namespace MyUserApp.ViewModels
                 return;
             }
             string path = item.FilePath;
-            if (!FodPicture.IsDicomPath(path))
+            if (!IsDicomFile(path))
             {
                 MessageBox.Show("זיהוי FOD פועל רק על תמונות DICOM (.dcm) המקוריות.\nFOD detection works on the original DICOM (.dcm) X-ray pictures only.",
                                 "FOD Detection", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -1641,14 +1661,11 @@ namespace MyUserApp.ViewModels
 
             IsAiLoading = true; // מפעיל את ה-ProgressBar ומציג את מסך הטעינה
             var service = FodDetectionService.Instance;
-            AiStatusText = service.IsWarmingUp
-                ? $"Preparing the detector (first start), then detecting FOD in {Path.GetFileName(path)}..."
-                : $"Detecting FOD in {Path.GetFileName(path)}...";
+            AiStatusText = $"Detecting FOD in {Path.GetFileName(path)}...";
             try
             {
-                var detection = await service.DetectForEditorAsync(path);
-                var result = detection.Result;
-                var detector = service.GetDetector();
+                var loaded = _loadedDicom is { } l && l.Path == path ? l.File : null;
+                var detection = await service.DetectForEditorAsync(path, loaded);
                 var aiAnnotations = detection.Annotations;
 
                 // the image may have been removed from the report while the detector ran
@@ -1676,16 +1693,7 @@ namespace MyUserApp.ViewModels
                 }
 
                 string where = SelectedImage?.FilePath == path ? "" : $" ({Path.GetFileName(path)})";
-                double seconds = (result.Timing?["total"] ?? result.Elapsed.TotalMilliseconds) / 1000.0;
-                string device = result.Provider == "DirectML" ? "GPU" : "CPU";
-                string summary = $"Detected {result.Detections.Count}{where} in {seconds:0.0} s ({device})";
-                summary += result.Detections.Count == 0
-                    ? $" | nothing above {result.Threshold:0.###}"
-                    : $" | top score {result.Detections[0].Score:0.00}";
-                if (result.Part != null) summary += $" | part {result.Part}";
-                var notes = result.Warnings.ToList();
-                if (detector.ProviderNote != null) notes.Add(detector.ProviderNote);
-                AiStatusText = notes.Count == 0 ? summary : summary + "\n" + string.Join("\n", notes);
+                AiStatusText = $"Detected {aiAnnotations.Count}{where} in {detection.Seconds:0.0} s ({detection.Device})";
             }
             catch (Exception ex)
             {
@@ -1833,6 +1841,63 @@ namespace MyUserApp.ViewModels
         private void SwitchActiveRole(object obj)
         {
             ActiveRole = (ActiveRole == AuthorType.Inspector) ? AuthorType.Verifier : AuthorType.Inspector;
+        }
+
+        /// <summary>
+        /// Starts moving or resizing a circle the user may edit: a press near its rim resizes, elsewhere inside moves.
+        /// Nothing changes until the pointer has moved a few pixels, so a click only selects.
+        /// </summary>
+        private void BeginEdit(AnnotationModel annotation, SKPoint imagePoint, SKPoint screenPoint)
+        {
+            if (_currentBitmap == null) { _currentMode = InteractionMode.None; return; }
+            _editTarget = annotation;
+            _editBefore = (annotation.CenterX, annotation.CenterY, annotation.Radius);
+            _editGrab = imagePoint;
+            _editGrabScreen = screenPoint;
+            _editDragging = false;
+            double rPx = annotation.Radius * _currentBitmap.Width;
+            double rim = Math.Min(10 / _zoomScale, 0.35 * rPx);      // rim band, image pixels
+            bool onRim = PixelDistance(imagePoint, annotation.CenterX, annotation.CenterY) >= rPx - rim;
+            _currentMode = onRim ? InteractionMode.Resizing : InteractionMode.Moving;
+            CurrentCanvasCursor = onRim ? Cursors.SizeNWSE : Cursors.SizeAll;
+        }
+
+        private void UpdateEdit(float x, float y)
+        {
+            if (_editTarget == null || _currentBitmap == null) return;
+            if (!_editDragging)
+            {
+                float dxs = x - _editGrabScreen.X, dys = y - _editGrabScreen.Y;
+                if (dxs * dxs + dys * dys < 9) return;              // under 3 px: still a click
+                _editDragging = true;
+            }
+            SKPoint? p = ScreenToImageCoordinates(new SKPoint(x, y));
+            if (p == null) return;
+            if (_currentMode == InteractionMode.Moving)
+            {
+                _editTarget.CenterX = Math.Clamp(_editBefore.X + (p.Value.X - _editGrab.X), 0.0, 1.0);
+                _editTarget.CenterY = Math.Clamp(_editBefore.Y + (p.Value.Y - _editGrab.Y), 0.0, 1.0);
+            }
+            else
+            {
+                // radius = distance from the centre to the pointer (at least 6 px, as small as a drawn circle may be)
+                double rPx = PixelDistance(p.Value, _editTarget.CenterX, _editTarget.CenterY);
+                _editTarget.Radius = Math.Max(rPx, 6) / _currentBitmap.Width;
+            }
+            InvalidateCanvas();
+        }
+
+        /// <summary>Distance in image pixels between a relative point and a relative centre.</summary>
+        private double PixelDistance(SKPoint p, double centerX, double centerY)
+        {
+            double dx = (p.X - centerX) * _currentBitmap.Width, dy = (p.Y - centerY) * _currentBitmap.Height;
+            return Math.Sqrt(dx * dx + dy * dy);
+        }
+
+        private static bool IsDicomFile(string path)
+        {
+            string ext = Path.GetExtension(path).ToLowerInvariant();
+            return ext == ".dcm" || ext == ".dicom";
         }
 
         /// <summary>

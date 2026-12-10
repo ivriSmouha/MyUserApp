@@ -7,7 +7,7 @@ namespace MyUserApp.Fod
     /// Detector settings: a copy of the values of NDEX deploy.json (written by tools/export_onnx.py into
     /// Models/Fod/fod_deploy.json next to the .onnx files).
     /// </summary>
-    public sealed class FodSettings
+    internal sealed class FodSettings
     {
         /// <summary>ONNX files (relative to the settings file) whose heat maps are averaged.</summary>
         [JsonPropertyName("models")] public List<string> Models { get; set; } = new();

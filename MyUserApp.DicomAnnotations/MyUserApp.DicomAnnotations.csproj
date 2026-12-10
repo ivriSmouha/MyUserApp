@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The app's DICOM save feature: the circles of a picture written into (and read from) the Carestream annotation
+       layer of the DICOM file. Separate from FOD detection (MyUserApp.Fod); no WPF, so the tests can use it. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>MyUserApp.DicomAnnotations</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="fo-dicom" Version="5.2.6" />
+  </ItemGroup>
+
+</Project>

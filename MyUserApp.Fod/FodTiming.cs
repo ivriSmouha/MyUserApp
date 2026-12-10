@@ -6,7 +6,7 @@ namespace MyUserApp.Fod
     /// Wall-clock time of each step of one detection, in milliseconds, in the order the steps first ran.
     /// A step that runs many times (the tiles) adds up. Not thread-safe: one detection fills one instance.
     /// </summary>
-    public sealed class FodTiming
+    internal sealed class FodTiming
     {
         private readonly List<string> _order = new();
         private readonly Dictionary<string, double> _ms = new();

@@ -1,4 +1,5 @@
 using FellowOakDicom;
+using MyUserApp.DicomAnnotations;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -15,8 +16,8 @@ namespace MyUserApp.Fod.Tests
         private readonly ITestOutputHelper _out;
         public EndToEndTests(ITestOutputHelper output) => _out = output;
 
-        static readonly Lazy<FodDetector> AutoDetector = new(() =>
-            new FodDetector(FodSettings.Load(Path.Combine(AppContext.BaseDirectory, "Models", "Fod", "fod_deploy.json")),
+        static readonly Lazy<FodEngine> AutoDetector = new(() =>
+            new FodEngine(FodSettings.Load(Path.Combine(AppContext.BaseDirectory, "Models", "Fod", "fod_deploy.json")),
                 Environment.GetEnvironmentVariable("FOD_PROVIDER") is { Length: > 0 } p ? p : "auto"));
 
         [SkippableFact]
@@ -55,10 +56,36 @@ namespace MyUserApp.Fod.Tests
                 _out.WriteLine($"  inspector circle ({e.Cx:F0}, {e.Cy:F0}) <- alarm ({hit!.X}, {hit.Y}) score {hit.Score}");
             }
 
-            // what the editor holds, then what the save writes
+            // the public call, as the app makes it: the DICOM the editor has open (and the path overload)
+            string logDir = TestData.TempDir();
+            FodLog.FolderOverride = logDir;
+            IReadOnlyList<FodCircle> circles;
+            try
+            {
+                circles = FodDetector.Detect(DicomFile.Open(src!));
+                Assert.Equal(circles, FodDetector.Detect(src!));
+            }
+            finally { FodLog.FolderOverride = null; }
+            Assert.Contains(FodDetector.Device, new[] { "GPU", "CPU" });
             double f = det.Settings.DisplayRadiusFactor;
-            var rel = r.Detections.Select(d => FodCircles.ToRelative(d, r.Width, r.Height, f)).ToList();
-            var ellipses = rel.Select(c => FodCircles.ToImageEllipse(c.CenterX, c.CenterY, c.Radius, r.Width, r.Height, "255 0 0")).ToList();
+            Assert.Equal(r.Detections.Count, circles.Count);
+            for (int i = 0; i < circles.Count; i++)
+            {
+                Assert.Equal(r.Detections[i].X, circles[i].X);
+                Assert.Equal(r.Detections[i].Y, circles[i].Y);
+                Assert.Equal(f * r.Detections[i].R, circles[i].R, 9);
+            }
+            // the call logged its detection with every step, the returned circles and the total included
+            var logLines = File.ReadAllLines(Directory.GetFiles(logDir, "*.jsonl").Single())
+                .Where(l => l.Contains("\"event\":\"detect\"")).ToList();
+            Assert.Equal(2, logLines.Count);
+            Assert.Contains("\"annotations\":", logLines[0]);
+            Assert.Contains("\"total\":", logLines[0]);
+            _out.WriteLine($"public API: {circles.Count} circles on the {FodDetector.Device}; log: {logLines[0]}");
+
+            // what the editor holds (relative circles), then what the save writes
+            var rel = circles.Select(c => CircleGeometry.ToRelative(c.X, c.Y, c.R, r.Width, r.Height)).ToList();
+            var ellipses = rel.Select(c => CircleGeometry.ToImageEllipse(c.CenterX, c.CenterY, c.Radius, r.Width, r.Height, "255 0 0")).ToList();
             string dst = Path.Combine(TestData.TempDir(), Path.GetFileName(src!));
             DicomAnnotationLayer.WriteAnnotatedCopy(src!, dst, ellipses);
 

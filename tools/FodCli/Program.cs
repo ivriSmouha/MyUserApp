@@ -46,7 +46,7 @@ if (noTta) settings.Tta = false;
 if (splitFlips) settings.TtaBatched = false;
 if (threads > 0) settings.CpuThreads = threads;
 if (gpu != null) settings.GpuAdapter = gpu;
-using var det = new FodDetector(settings, provider);
+using var det = new FodEngine(settings, provider);
 Console.WriteLine($"models: {string.Join(", ", settings.Models)} | {det.ProviderDescription} | threshold {thr ?? settings.Threshold} | merge {settings.MergeMm} mm | TTA {settings.Tta}{(settings.Tta ? (settings.TtaBatched ? " (batched)" : " (one call per flip)") : "")} | loaded in {det.LoadTime.TotalSeconds:F2} s");
 if (det.ProviderNote != null) Console.WriteLine(det.ProviderNote);
 if (warmup) Console.WriteLine($"warm-up: {det.WarmUp().TotalSeconds:F2} s on {det.Provider}");

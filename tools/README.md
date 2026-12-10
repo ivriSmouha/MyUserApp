@@ -1,19 +1,46 @@
 # FOD detection in MyUserApp: tools and tests
 
-The editor's **Detect FOD** button runs the NDEX detector (the average of the two U-Nets `runs/hp_all` and
-`runs/hps1_all`, threshold 0.175, alarms within 6 mm merged) inside the app with ONNX Runtime. No Python is needed
-on the station. Saving a report also writes each DICOM picture as `.dcm` with every circle in the Carestream
-annotation tag (0033,1070), in the format the original FOD files use (y counted from the bottom).
+The editor's **Detect FOD** button hands the DICOM picture on screen to the FOD detector and draws what it returns
+as AI circles, which can be selected, moved, resized and deleted like hand-drawn ones (with undo). The detector runs
+NDEX's two U-Nets (`runs/hp_all`, `runs/hps1_all`, averaged, threshold 0.175, alarms within 6 mm merged) inside the
+app with ONNX Runtime; no Python on the station.
+
+## Detection API (`MyUserApp.Fod`)
+
+The whole public surface; everything else in the project is internal:
+
+```csharp
+public sealed record FodCircle(double X, double Y, double R);   // full-size pixels, y from the top; R = radius to draw
+
+public static class FodDetector
+{
+    IReadOnlyList<FodCircle> Detect(DicomFile dicom, CancellationToken ct = default);   // the DICOM already open
+    IReadOnlyList<FodCircle> Detect(string dicomPath, CancellationToken ct = default);
+    Task WarmUpInBackground();   // call when the app starts: loads the models, compiles the GPU shaders
+    string Device { get; }       // "GPU" / "CPU": where the last detection ran
+}
+```
+
+Internal: the engine (`FodEngine`: preprocessing, tiles, flips, model average, peaks, merge), scores, threshold,
+heat maps, part names and their warnings, settings, GPU choice and CPU fallback, the timing log.
+**`tools/FodCli` and `MyUserApp.Fod.Tests` use these internals through `InternalsVisibleTo`.** They are
+development tools (benchmarks, parity with NDEX) and are not shipped with the app.
+
+Saving circles into DICOM files is the app's save feature and lives apart, in **`MyUserApp.DicomAnnotations`**
+(`DicomAnnotationLayer`, `ImageEllipse`, `CircleGeometry`): saving a report writes each DICOM picture as `.dcm`
+with every circle in the Carestream annotation tag (0033,1070), in the format the original FOD files use
+(y counted from the bottom).
 
 | | |
 |---|---|
-| `MyUserApp.Fod/` | detector and DICOM annotation layer (no WPF): `FodDetector` (NDEX `predict_fod.py` re-implemented), `FodPreprocessing`, `FodPeaks`, `FodPicture` (incl. 12-bit F-15I conversion), `FodPartNames`, `DicomAnnotationLayer`, `FodCircles` |
+| `MyUserApp.Fod/` | the detector (see above); no WPF |
+| `MyUserApp.DicomAnnotations/` | the DICOM annotation layer of the save feature; no WPF |
 | `MyUserApp/Models/Fod/` | `hp_all.onnx`, `hps1_all.onnx` (31 MB each) and `fod_deploy.json` (NDEX `deploy.json` values + app settings); copied next to the exe |
-| `MyUserApp/Services/FodDetectionService.cs` | the app's `IAnnotationService`: loads the models once, runs off the UI thread, maps alarms to AI circles |
+| `MyUserApp/Services/FodDetectionService.cs` | the app side: calls `FodDetector.Detect` off the UI thread, turns the circles into editor circles |
 | `MyUserApp.Fod.Tests/` | unit tests, parity with NDEX, DICOM round trip, end to end |
 | `tools/export_onnx.py` | `.pt` -> `.onnx` (imports the model class from NDEX read-only) and writes `fod_deploy.json` |
 | `tools/ndex_reference.py` | NDEX's own output for the parity test |
-| `tools/FodCli/` | command-line twin of `predict_fod.py` on the C# detector (timing, batches) |
+| `tools/FodCli/` | command-line twin of `predict_fod.py` on the internal engine (timing, batches) |
 
 ## Settings (`Models/Fod/fod_deploy.json`, editable on the station)
 
@@ -46,7 +73,7 @@ be written, `%TEMP%\MyUserApp\logs`). One JSON object per line:
   `log1p`, `blur_sigma60`, `blur_sigma12`, `channels_clip`, `tensor_copy` (tiles into the input tensors, all models),
   `infer:hp_all`, `infer:hps1_all` (network calls of each model, all tiles; `infer:<model>:orig|hflip|vflip` when
   `tta_batched` is false), `flip_back_accumulate`, `average_models`, `peaks_nms` (maximum filter, peaks, radius),
-  `merge` (6 mm), `annotations` (to the editor's circles), `total`.
+  `merge` (6 mm), `annotations` (alarms to the returned circles), `total` (the whole `Detect` call).
 
 ```
 {"time":"2026-12-10T15:02:11.482+02:00","event":"detect","file":"L7.dcm",...,"provider":"DirectML","adapter":"NVIDIA RTX A5000","cold":false,...,"ms":{"read_decode":71.2,"half_size":9.1,...,"total":2512.4}}

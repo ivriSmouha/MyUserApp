@@ -89,7 +89,7 @@ namespace MyUserApp.Fod.Tests
             var r = new FodResult
             {
                 File = @"C:\x\L7.dcm", Width = 3520, Height = 4318, Part = "7L", Threshold = 0.175,
-                Detections = new[] { new FodDetection(1, 2, 20, 0.9), new FodDetection(3, 4, 20, 0.5) },
+                Detections = new[] { new FodAlarm(1, 2, 20, 0.9), new FodAlarm(3, 4, 20, 0.5) },
                 Warnings = new[] { "w1" }, Timing = timing, Provider = "DirectML", Adapter = "NVIDIA RTX A5000",
                 TtaFlips = 3, BitsStored = 16
             };

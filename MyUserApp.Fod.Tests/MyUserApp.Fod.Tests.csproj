@@ -17,6 +17,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\MyUserApp.Fod\MyUserApp.Fod.csproj" />
+    <ProjectReference Include="..\MyUserApp.DicomAnnotations\MyUserApp.DicomAnnotations.csproj" />
   </ItemGroup>
 
   <!-- the same model files and settings the app ships -->

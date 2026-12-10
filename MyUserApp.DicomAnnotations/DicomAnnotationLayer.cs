@@ -4,7 +4,7 @@ using System.Xml.Linq;
 using FellowOakDicom;
 using FellowOakDicom.IO.Buffer;
 
-namespace MyUserApp.Fod
+namespace MyUserApp.DicomAnnotations
 {
     /// <summary>A circle or ellipse in image pixels (origin top-left, y down), as the app and NDEX use them.</summary>
     /// <param name="Cx">Centre column.</param>

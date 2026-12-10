@@ -5,7 +5,7 @@ namespace MyUserApp.Fod
     /// <summary>
     /// The network input of NDEX, re-implemented: train_cnn.normalise and the half-size step of predict_fod.py.
     /// </summary>
-    public static class FodPreprocessing
+    internal static class FodPreprocessing
     {
         /// <summary>
         /// cv2.resize(img, (w // 2, h // 2), interpolation=INTER_AREA). For even sizes this is the mean of each

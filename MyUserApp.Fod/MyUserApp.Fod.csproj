@@ -1,13 +1,20 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- FOD detection (NDEX U-Nets through ONNX Runtime) and the Carestream annotation layer of DICOM files.
-       No WPF here, so the app and the test project can both use it. -->
+  <!-- FOD detection only: DICOM picture in, FOD circles out (NDEX U-Nets through ONNX Runtime). Saving circles into
+       DICOM files is the app's save feature, in MyUserApp.DicomAnnotations. No WPF here. -->
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>MyUserApp.Fod</RootNamespace>
   </PropertyGroup>
+
+  <!-- the public API is FodDetector.Detect (+ FodCircle, WarmUpInBackground, Device); everything else is internal.
+       The dev tools below (not shipped) use the internals: the tests (parity with NDEX) and FodCli (benchmarks). -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="MyUserApp.Fod.Tests" />
+    <InternalsVisibleTo Include="FodCli" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="fo-dicom" Version="5.2.6" />

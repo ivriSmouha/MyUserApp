@@ -8,7 +8,7 @@ namespace MyUserApp.Fod.Tests
     ///   NDEX_ROOT      NDEX checkout (read-only), for reading files back with fod/annotations.py
     ///   FOD_PYTHON     Python with numpy (default: python)
     /// </summary>
-    public static class TestData
+    internal static class TestData
     {
         public static string? Samples => Dir("FOD_SAMPLES");
         public static string? Reference => Dir("FOD_REFERENCE");
@@ -21,10 +21,10 @@ namespace MyUserApp.Fod.Tests
             return !string.IsNullOrWhiteSpace(v) && Directory.Exists(v) ? v : null;
         }
 
-        static readonly Lazy<FodDetector> _detector = new(() =>
-            new FodDetector(FodSettings.Load(Path.Combine(AppContext.BaseDirectory, "Models", "Fod", "fod_deploy.json")),
+        static readonly Lazy<FodEngine> _detector = new(() =>
+            new FodEngine(FodSettings.Load(Path.Combine(AppContext.BaseDirectory, "Models", "Fod", "fod_deploy.json")),
                 Environment.GetEnvironmentVariable("FOD_PROVIDER") is { Length: > 0 } p ? p : "cpu"));
-        public static FodDetector Detector => _detector.Value;
+        public static FodEngine Detector => _detector.Value;
 
         public static string TempDir()
         {

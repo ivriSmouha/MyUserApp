@@ -12,12 +12,15 @@ namespace MyUserApp.Fod
     /// (%LOCALAPPDATA%\MyUserApp\logs\fod-YYYY-MM.jsonl), never next to the program, whose folder may be read-only.
     /// Writing the log never makes a detection fail.
     /// </summary>
-    public static class FodLog
+    internal static class FodLog
     {
         private static readonly object Gate = new();
         private static readonly UTF8Encoding Utf8 = new(false);
         // readable lines: "+02:00", Hebrew file names and backslashes as they are (the file is UTF-8)
         private static readonly JsonSerializerOptions Json = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+        /// <summary>Tests point the log elsewhere so they do not write into the user's real log.</summary>
+        internal static string? FolderOverride { get; set; }
 
         public static string DefaultFolder =>
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MyUserApp", "logs");
@@ -31,7 +34,7 @@ namespace MyUserApp.Fod
         public static string? Append(JsonObject record, string? folder = null)
         {
             string line = record.ToJsonString(Json) + "\n";
-            foreach (var dir in new[] { folder ?? DefaultFolder, Path.Combine(Path.GetTempPath(), "MyUserApp", "logs") })
+            foreach (var dir in new[] { folder ?? FolderOverride ?? DefaultFolder, Path.Combine(Path.GetTempPath(), "MyUserApp", "logs") })
             {
                 try
                 {
@@ -78,7 +81,7 @@ namespace MyUserApp.Fod
         }
 
         /// <summary>The start-up line: provider and adapter actually used, model load and warm-up times.</summary>
-        public static JsonObject StartRecord(FodDetector d, string? error = null)
+        public static JsonObject StartRecord(FodEngine d, string? error = null)
         {
             return new JsonObject
             {

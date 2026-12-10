@@ -13,6 +13,8 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tools", "tools", "{947AB27E
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FodCli", "tools\FodCli\FodCli.csproj", "{2F8C7481-4BD5-4ED3-B1EE-EB756CE6288E}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MyUserApp.DicomAnnotations", "MyUserApp.DicomAnnotations\MyUserApp.DicomAnnotations.csproj", "{ADAE7A34-FFCD-48F3-85F2-542A69044DF8}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -35,6 +37,10 @@ Global
 		{2F8C7481-4BD5-4ED3-B1EE-EB756CE6288E}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{2F8C7481-4BD5-4ED3-B1EE-EB756CE6288E}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{2F8C7481-4BD5-4ED3-B1EE-EB756CE6288E}.Release|Any CPU.Build.0 = Release|Any CPU
+		{ADAE7A34-FFCD-48F3-85F2-542A69044DF8}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{ADAE7A34-FFCD-48F3-85F2-542A69044DF8}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{ADAE7A34-FFCD-48F3-85F2-542A69044DF8}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{ADAE7A34-FFCD-48F3-85F2-542A69044DF8}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

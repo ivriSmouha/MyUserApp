@@ -4,7 +4,7 @@ namespace MyUserApp.Fod
     /// Peaks of the heat map, their radius and the merging of close alarms: NDEX train_cnn.peaks_to_detections
     /// (with_radius=True), the radius / rounding lines of predict_fod.predict_file and predict_fod.merge_close.
     /// </summary>
-    public static class FodPeaks
+    internal static class FodPeaks
     {
         public const int Scale = 2;       // train_cnn.S: the heat map is at half size
 
@@ -38,11 +38,11 @@ namespace MyUserApp.Fod
 
         /// <summary>The detections of predict_fod.predict_file from the averaged heat map.</summary>
         /// <param name="timing">Gets "peaks_nms" (maximum filter, peaks, radius, scores) and "merge".</param>
-        public static List<FodDetection> Detect(float[] heat, int w, int h, double thr, double mergeDistPx, FodTiming? timing = null)
+        public static List<FodAlarm> Detect(float[] heat, int w, int h, double thr, double mergeDistPx, FodTiming? timing = null)
         {
             long t = FodTiming.Now;
             var dets = Peaks(heat, w, h, thr)
-                .Select(p => new FodDetection(p.X, p.Y, Math.Max(2.4 * p.R, 20.0), RoundPy((double)p.Score, 3)))
+                .Select(p => new FodAlarm(p.X, p.Y, Math.Max(2.4 * p.R, 20.0), RoundPy((double)p.Score, 3)))
                 .ToList();
             timing?.Since("peaks_nms", t); t = FodTiming.Now;
             var merged = MergeClose(dets, mergeDistPx);
@@ -51,10 +51,10 @@ namespace MyUserApp.Fod
         }
 
         /// <summary>predict_fod.merge_close: keep an alarm only if it is at least dist from every better one kept.</summary>
-        public static List<FodDetection> MergeClose(List<FodDetection> dets, double dist)
+        public static List<FodAlarm> MergeClose(List<FodAlarm> dets, double dist)
         {
             if (dist <= 0) return dets;
-            var kept = new List<FodDetection>();
+            var kept = new List<FodAlarm>();
             foreach (var d in dets.OrderByDescending(d => d.Score))      // stable, like Python's sorted
                 if (kept.All(k => (d.X - k.X) * (d.X - k.X) + (d.Y - k.Y) * (d.Y - k.Y) >= dist * dist)) kept.Add(d);
             return kept;

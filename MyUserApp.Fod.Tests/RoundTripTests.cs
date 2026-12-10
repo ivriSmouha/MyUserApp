@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using FellowOakDicom;
+using MyUserApp.DicomAnnotations;
 using Xunit;
 using Xunit.Abstractions;
 
