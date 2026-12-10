@@ -11,7 +11,6 @@ using System.Diagnostics; // לפתיחת הקובץ במחשב
 using System.Windows;
 using FellowOakDicom;
 using MyUserApp.Models;
-using FellowOakDicom.Imaging;
 using MyUserApp.DicomAnnotations;
 
 using System.Windows.Input; // Added for Cursor support
@@ -62,6 +61,7 @@ namespace MyUserApp.ViewModels
 
         // the DICOM picture on screen as the loader opened it (handed to the FOD detector)
         private (string Path, DicomFile File)? _loadedDicom;
+        private int _loadId;                    // increases with every picture load; a stale load is dropped
         private SKPoint _interactionStartPoint;
         private SKPoint _panStartOffset;
         private AnnotationModel _previewAnnotation;
@@ -438,71 +438,69 @@ namespace MyUserApp.ViewModels
         }
 
         /// <summary>
-        /// Loads the currently selected image and its associated annotations into the editor.
+        /// Loads the selected image and its circles into the editor. Each call gets a number; when a newer selection
+        /// was made while this picture decoded, the result is dropped (and freed) instead of shown, so the picture on
+        /// screen is always the selected one and the detector is always handed that picture (R4-H4, H4).
+        /// </summary>
         private async Task LoadImageForEditingAsync()
         {
+            int loadId = ++_loadId;
+            string path = SelectedImage?.FilePath;     // captured: the worker never reads SelectedImage again
+
+            // nothing of the previous picture stays on screen under the new picture's circles
             _currentBitmap?.Dispose();
             _currentBitmap = null;
             _loadedDicom = null;
+            InvalidateCanvas();
 
-            if (SelectedImage == null || !File.Exists(SelectedImage.FilePath))
+            SKBitmap bitmap = null;
+            DicomFile dicom = null;
+            string problem = null;
+            if (path != null)
             {
-                CurrentAnnotations = new ObservableCollection<AnnotationModel>();
-                OnPropertyChanged(nameof(CurrentAnnotations));
-                InvalidateCanvas();
+                try
+                {
+                    (bitmap, dicom) = await Task.Run(() =>
+                    {
+                        var bmp = PictureRenderer.Load(path, out var file);
+                        return (bmp, file);
+                    });
+                }
+                catch (PictureException ex) { problem = ex.Message; }
+                catch (Exception ex)
+                {
+                    AppLog.Error($"Loading {path} failed", ex);
+                    problem = ex.Message;
+                }
+            }
+
+            if (loadId != _loadId)                     // a newer selection won while this one decoded
+            {
+                bitmap?.Dispose();
                 return;
             }
 
-            string ext = Path.GetExtension(SelectedImage.FilePath).ToLower();
-
-            try
+            _currentBitmap = bitmap;
+            _loadedDicom = dicom != null ? (path, dicom) : null;
+            if (problem != null)
             {
-                // === טעינת קובץ DICOM ===
-                if (ext == ".dcm" || ext == ".dicom")
+                AppLog.Warn($"Picture not shown: {path}: {problem}");
+                StatusNotice = $"{Path.GetFileName(path)} can't be shown: {problem}. Its circles and status are kept.\n{path}";
+            }
+
+            if (path == null)
+            {
+                CurrentAnnotations = new ObservableCollection<AnnotationModel>();
+            }
+            else
+            {
+                if (!_sessionAnnotations.TryGetValue(path, out var existingAnnotations))
                 {
-                    string loadingPath = SelectedImage.FilePath;
-                    DicomFile loadedFile = null;
-                    _currentBitmap = await Task.Run(() =>
-                    {
-                        var file = DicomFile.Open(SelectedImage.FilePath);
-                        loadedFile = file;
-                        var dicomImage = new DicomImage(file.Dataset);
-                        IImage image = dicomImage.RenderImage();
-
-                        // חילוץ מערך הפיקסלים הגולמי מ-fo-dicom
-                        byte[] pixels = image.AsBytes();
-
-                        // יצירת SKBitmap במידות של תמונת ה-DICOM
-                        var bitmap = new SKBitmap(image.Width, image.Height, SKColorType.Bgra8888, SKAlphaType.Premul);
-
-                        // העתקת הפיקסלים ישירות לזיכרון של SkiaSharp
-                        System.Runtime.InteropServices.Marshal.Copy(pixels, 0, bitmap.GetPixels(), pixels.Length);
-
-                        return bitmap;
-                    });
-                    // the opened picture, handed to the FOD detector so it does not read the file again
-                    _loadedDicom = loadedFile != null && SelectedImage?.FilePath == loadingPath ? (loadingPath, loadedFile) : null;
+                    existingAnnotations = new ObservableCollection<AnnotationModel>();
+                    _sessionAnnotations[path] = existingAnnotations;
                 }
-                else
-                {
-                    using (var tempStream = new MemoryStream(await File.ReadAllBytesAsync(SelectedImage.FilePath)))
-                    {
-                        _currentBitmap = await Task.Run(() => SKBitmap.Decode(tempStream));
-                    }
-                }
+                CurrentAnnotations = existingAnnotations;
             }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"טעינת התמונה נכשלה: {ex.Message}", "שגיאת טעינה", MessageBoxButton.OK, MessageBoxImage.Error);
-                _currentBitmap = null;
-            }
-
-            if (!_sessionAnnotations.TryGetValue(SelectedImage.FilePath, out var existingAnnotations))
-            {
-                existingAnnotations = new ObservableCollection<AnnotationModel>();
-                _sessionAnnotations[SelectedImage.FilePath] = existingAnnotations;
-            }
-            CurrentAnnotations = existingAnnotations;
 
             SelectedAnnotation = null;
             ClearHistory();
@@ -510,7 +508,7 @@ namespace MyUserApp.ViewModels
             OnPropertyChanged(nameof(BrightnessValue));
             OnPropertyChanged(nameof(ContrastValue));
             OnPropertyChanged(nameof(CurrentAnnotations));
-            InvalidateCanvas(); // רענון הקנווס להצגת התמונה
+            InvalidateCanvas();
         }
 
         /// <summary>
@@ -1564,8 +1562,11 @@ namespace MyUserApp.ViewModels
         /// </summary>
         public void Dispose()
         {
+            _loadId++;                       // a load still running is dropped (and frees its bitmap) when it ends
             _currentBitmap?.Dispose();
-        } 
+            _currentBitmap = null;
+            _loadedDicom = null;
+        }
         #endregion
     }
 

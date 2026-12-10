@@ -17,8 +17,11 @@ namespace MyUserApp.ViewModels
             get => _currentView;
             set
             {
+                if (ReferenceEquals(_currentView, value)) return;
+                var previous = _currentView;
                 _currentView = value;
                 OnPropertyChanged();
+                (previous as IDisposable)?.Dispose();     // L4: a closed editor frees its picture at once
             }
         }
 
