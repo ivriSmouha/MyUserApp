@@ -29,7 +29,7 @@ namespace MyUserApp.Fod
         {
             if (ds.InternalTransferSyntax.IsEncapsulated)
                 ds = new FellowOakDicom.Imaging.Codec.DicomTranscoder(ds.InternalTransferSyntax, DicomTransferSyntax.ExplicitVRLittleEndian)
-                    .Transcode(ds);      // needs fo-dicom codecs (the app registers fo-dicom.Codecs)
+                    .Transcode(ds);      // needs a transcoder: the app registers fo-dicom.Codecs (App.ConfigureDicom, R4-L3)
             int rows = ds.GetSingleValue<ushort>(DicomTag.Rows);
             int cols = ds.GetSingleValue<ushort>(DicomTag.Columns);
             int bitsAlloc = ds.GetSingleValue<ushort>(DicomTag.BitsAllocated);

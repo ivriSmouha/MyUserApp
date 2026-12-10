@@ -1,4 +1,4 @@
-using MyUserApp.Models;
+﻿using MyUserApp.Models;
 using MyUserApp.Services;
 using MyUserApp.ViewModels;
 using SkiaSharp;
@@ -107,6 +107,7 @@ namespace MyUserApp.Tests
             {
                 var img = Img.Make(Img.NewDir("h6"), "L7.jpg", W, H, SKColors.Gray);
                 var r = ReportWith(img);
+                r.ImageStatuses[img] = ImageItemModel.Unserviceable;      // M5: toggling twice comes back to a marked status
                 var vm = await OpenEditor(r, User("inspector1"), AuthorType.Inspector, 600, 600);
                 vm.BrightnessValue = 0.3f;
                 vm.ImageThumbnails[0].ToggleStatusCommand.Execute(null);

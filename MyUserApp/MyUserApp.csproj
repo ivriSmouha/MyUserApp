@@ -73,7 +73,7 @@
     <PackageReference Include="MahApps.Metro.IconPacks.Material" Version="6.1.0" />
     <PackageReference Include="MahApps.Metro.IconPacks.Modern" Version="4.11.0" />
     <PackageReference Include="SkiaSharp.Views.WPF" Version="2.88.8" />
-    <PackageReference Include="System.Security.Cryptography.Xml" Version="10.0.12" />
+    <PackageReference Include="System.Security.Cryptography.Xml" Version="10.0.16" /><!-- M17: pins the version FreeSpire.XLS pulls in (4.5.0) to a patched one -->
   </ItemGroup>
 
   <ItemGroup>

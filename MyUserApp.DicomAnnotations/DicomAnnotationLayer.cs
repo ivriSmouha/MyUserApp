@@ -202,10 +202,26 @@ namespace MyUserApp.DicomAnnotations
             }
             ushort element = (ushort)((block << 8) | 0x70);
             var existingItem = FindItem(ds, element);
-            string xml = BuildLayer(ItemText(existingItem), ellipses, rows);
+            string? existingXml = ItemText(existingItem);
+            // R4-M6: a circle the layer already has (re-saving an exported .dcm, or a report circle drawn on a stored one)
+            // is not written a second time; the stored element stays byte-for-byte as it is
+            var stored = SafeParse(existingXml, rows);
+            var add = ellipses.Where(e => !stored.Any(s => SameCircle(s, e))).ToList();
+            string xml = BuildLayer(existingXml, add, rows);
             if (existingItem != null) ds.Remove(existingItem.Tag);
             ds.Add(new DicomOtherByte(new DicomTag(Group, element, PrivateCreator), new MemoryByteBuffer(Encode(xml))));
             return warning;
+        }
+
+        /// <summary>Equal within half a pixel in centre and radii (the file stores 2 decimals).</summary>
+        public static bool SameCircle(ImageEllipse a, ImageEllipse b) =>
+            Math.Abs(a.Cx - b.Cx) <= 0.5 && Math.Abs(a.Cy - b.Cy) <= 0.5 &&
+            Math.Abs(a.Rx - b.Rx) <= 0.5 && Math.Abs(a.Ry - b.Ry) <= 0.5;
+
+        static List<ImageEllipse> SafeParse(string? xml, int rows)
+        {
+            try { return ParseEllipses(xml, rows); }
+            catch (System.Xml.XmlException) { return new List<ImageEllipse>(); }    // unreadable layer: kept verbatim, nothing de-duplicated
         }
 
         /// <summary>

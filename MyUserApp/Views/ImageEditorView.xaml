@@ -94,9 +94,11 @@
                                 <TextBlock Grid.Row="4" Text="Date:" VerticalAlignment="Center" Margin="0,0,10,0"/>
                                 <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding ReportTestDate, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" VerticalAlignment="Center" Margin="0,3"/>
                                 <TextBlock Grid.Row="5" Text="Inspector:" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                                <ComboBox Grid.Row="5" Grid.Column="1" ItemsSource="{Binding Usernames}" SelectedItem="{Binding ReportInspectorName, Mode=TwoWay}" Margin="0,3"/>
+                                <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding ReportInspectorName, Mode=OneWay}" IsReadOnly="True" Margin="0,3"
+                                         ToolTip="Assigned by the administrator (Admin Panel, Report Assignments)"/>
                                 <TextBlock Grid.Row="6" Text="Verifier:" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                                <ComboBox Grid.Row="6" Grid.Column="1" ItemsSource="{Binding Usernames}" SelectedItem="{Binding ReportVerifierName, Mode=TwoWay}" Margin="0,3"/>
+                                <TextBox Grid.Row="6" Grid.Column="1" Text="{Binding ReportVerifierName, Mode=OneWay}" IsReadOnly="True" Margin="0,3"
+                                         ToolTip="Assigned by the administrator (Admin Panel, Report Assignments)"/>
                                 <!-- כפתור לייצוא כל התמונות המסומנות -->
                                 <!-- כפתור לייצוא כל התמונות המסומנות מופיע כאן -->
                                 <Button Grid.Row="7" Grid.ColumnSpan="2" 
@@ -179,7 +181,7 @@
                                             <RowDefinition Height="Auto"/>
                                         </Grid.RowDefinitions>
 
-                                        <Image Grid.Row="0" Source="{Binding FilePath, Converter={StaticResource PathToBitmapImageConverter}}" Stretch="UniformToFill"/>
+                                        <Image Grid.Row="0" DataContext="{Binding FilePath, Converter={StaticResource PathToBitmapImageConverter}}" Source="{Binding Image}" Stretch="UniformToFill"/>
 
                                         <Border Grid.Row="0" Background="#A0000000" VerticalAlignment="Bottom">
                                             <TextBlock Text="{Binding FilePath, Converter={StaticResource FullPathToFileNameConverter}}" Foreground="White" 
@@ -200,7 +202,7 @@
                                                     Command="{Binding ToggleStatusCommand}" 
                                                     Height="30" 
                                                     FontWeight="Bold" 
-                                                    ToolTip="לחץ כדי לשנות סטטוס (שמיש/גוז)">
+                                                    ToolTip="לחץ כדי לסמן: שמיש / גו&quot;ז (תמונה חדשה: לא נבדק)">
                                                 <Button.Style>
                                                     <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
                                                         <Setter Property="Background" Value="{DynamicResource SecondaryBackgroundBrush}"/>

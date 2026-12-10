@@ -23,9 +23,9 @@ Product decisions taken while fixing are listed at the end.
 | R4-M4 | Long detection: no progress, no cancel, blocks every picture, result can be lost | fixed | c970ff7 | Progress with elapsed time and estimate, a Cancel button (overlay and status area), the overlay only over the analysed picture, undo history per picture (a result that lands off screen is undoable there), Finish/close while running asks once (stop / keep working). The detector waits on a cancellable semaphore. Tests: `DetectionTests.R4M4_*`, `RobustnessTests.R4M4_*`. |
 | R2-H1 | `ProjectName` used as a folder name unchecked (`..`) | fixed | 4d2a0c1 | Export folders are named `<safe name> [<first 8 of ReportId>]` (invalid characters, trailing dots, "."/".." removed; 60 characters max) and checked to be inside the exports folder; the app no longer deletes whole folders. |
 | R2-H2 | Reports share one export folder | fixed | 4d2a0c1 | One export folder per report (ReportId in the name). The app deletes only files it wrote (manifest); the user's own files in the folder are kept. |
-| H5 | A corrupt or empty data file crashes the app; options silently reset | partly | ce22530 | Never crashes on a damaged, empty, wrong-shape, locked or read-only file: the backup is loaded, the damaged file is kept as `*.corrupt-<time>`, the user is told; options are never reset over a damaged file; a failed save shows a message and keeps the data in memory. Users are checked (nameless entries dropped, [Deleted User] never admin, always one real admin). Rest: start-up retry is a restart (the services are lazy and re-loadable). |
-| H8 | Plain-text passwords, built-in default accounts | pending | | |
-| R2-H3 | Any assignee can rewrite Inspector/Verifier | pending | | |
+| H5 | A corrupt or empty data file crashes the app; options silently reset | fixed | ce22530, f791a77 | Never crashes on a damaged, empty, wrong-shape, locked or read-only data file (ce22530); data files now live in the data folder (M14) and every swallowed error is logged (M15). |
+| H8 | Plain-text passwords, built-in default accounts | fixed | f791a77 | Passwords stored as PBKDF2-SHA256 (120,000 iterations, salted). Existing users.json is migrated automatically on start (same logins keep working); plain-text copies in users.json.bak and backup\ are overwritten. admin/123 and new or reset accounts must choose a new password at the next login (ChangePasswordWindow). [Deleted User] can never log in. users.json removed from the repo. |
+| R2-H3 | Any assignee can rewrite Inspector/Verifier | fixed | f791a77 | Inspector/Verifier are shown read-only in the editor; the administrator changes them in Admin Panel → Report Assignments (saved with an audit line in the app log). |
 
 ## New issues (round 4)
 
@@ -33,14 +33,14 @@ Product decisions taken while fixing are listed at the end.
 |---|---|---|---|---|
 | R4-M1 | Detect again throws away adjusted AI circles | fixed | c970ff7 | Detect again replaces only untouched AI circles; adjusted ones are kept and a new alarm inside a kept circle is not added again; the result line says how many were kept. Test: `R4M1_DetectAgain_*`. |
 | R4-M2 | A moved AI circle keeps no record of the adjustment | fixed | c970ff7 | Option 1: the circle stays AI/red, gets `AdjustedBy` (user) and `AiOriginal` (the detector's position), drawn dashed; undo removes the mark with the move. Saved in the report JSON and as an `AdjustedBy` attribute of EllipseAnnotation (non-Latin-1 names as character references); unchanged circles keep the vendor's exact bytes. Tests: `DetectionTests.R4M2_*`. |
-| R4-M3 | Hit area 23 % larger vertically; a press there resizes | pending | | |
-| R4-M5 | DICOM thumbnails rendered at full size on the UI thread | pending | | |
-| R4-M6 | Circles stored in a DICOM are invisible; re-saving duplicates them | pending | | |
+| R4-M3 | Hit area 23 % larger vertically; a press there resizes | fixed | (this) | Grab area = circle + 5 screen pixels, measured in pixels (same all round); the resize band is centred on the line, so a press just outside draws a new circle and the rim is still easy to grab. |
+| R4-M5 | DICOM thumbnails rendered at full size on the UI thread | fixed | (this) | ThumbnailLoader: thumbnails made off the UI thread, 256 px wide (DICOM rendered once and scaled down), cached by file time; Hub preview uses it too and drops stale loads. |
+| R4-M6 | Circles stored in a DICOM are invisible; re-saving duplicates them | fixed | (this) | Circles stored in a DICOM are shown read-only in their own colour (never edited, saved into the report or exported twice). Saving skips circles the layer already has (±0.5 px); stored elements stay byte-for-byte. |
 | R4-M7 | Wrong model file or bad settings: nonsense alarms, no warning | fixed | c970ff7 | `model_sha256` in fod_deploy.json (written by tools/export_onnx.py) checked at load; thr in (0,1), merge_mm, pixel_mm, display_radius_factor > 0, cpu_threads ≥ 0, execution_provider in auto/directml/cpu; anything else refuses to start with a plain sentence. Adapter mismatch was already a ProviderNote, now shown. Tests: `RobustnessTests.R4M7_*`. |
 | R4-M8 | ~4 GB (GPU) / ~9 GB (CPU) process memory | partly | c970ff7 | CPU sessions run without the ONNX memory arena (memory is returned after each run; results unchanged, CPU parity tests pass). GPU memory and the effect on the station not measured here: manual check. |
 | R4-L1 | Model and settings faults show raw technical messages | fixed | c970ff7 | Setup faults become `FodSetupException` with one sentence ("The FOD detector is not installed correctly (a model file is damaged...). Manual inspection is not affected. Contact support."), Hebrew + English in the box, technical text in the app log; the Detect button reads "Detect FOD (unavailable)" with the reason as tooltip, and still retries on click. Tests: `RobustnessTests.R4L1_*`. |
 | R4-L2 | Single export says "exported successfully" when it wrote nothing | fixed | 4d2a0c1 | Single export says success only when the file was written; otherwise it names the picture and the reason. |
-| R4-L3 | Compressed DICOM can't be opened; codec package not registered | pending | | |
+| R4-L3 | Compressed DICOM can't be opened; codec package not registered | fixed | (this) | App.ConfigureDicom registers NativeTranscoderManager (fo-dicom.Codecs): compressed DICOM opens in the editor and the detector. |
 | R4-L5 | ONNX `SessionOptions` never disposed | fixed | c970ff7 | SessionOptions are disposed once the sessions are created (DirectML and CPU). |
 
 ## Earlier issues (status in round 4 → now)
@@ -49,17 +49,17 @@ Product decisions taken while fixing are listed at the end.
 |---|---|---|---|---|---|
 | C1 | Every non-admin login crashes | Fixed | was fixed | | |
 | C3 | Add Images crashes on a shared sort key | Fixed | was fixed | | |
-| M14 | Data location depends on the working directory / program folder | Still present | pending | | |
-| R3-H1 | Photos stored by absolute path in the program folder | Still present | pending | | |
+| M14 | Data location depends on the working directory / program folder | Still present | fixed | f791a77 | One data folder: MYUSERAPP_DATA_ROOT, else data_root.txt next to the program, else %ProgramData%\MyUserApp (shared by all Windows users). On first start the old users/reports/options and ReportImages are copied there from the working directory or program folder (nothing deleted, runs once, user told). Unwritable folder → warning at start. |
+| R3-H1 | Photos stored by absolute path in the program folder | Still present | fixed | f791a77 | Photo paths inside the data folder are stored relative to it; old absolute ReportImages paths are remapped to the migrated copy. Missing pictures are listed when a report opens; their circles and status stay. |
 | H7 | One undecodable image makes Save crash | Changed | fixed | 4d2a0c1 | An undecodable picture is skipped and listed with the reason in the one completion message; the others are exported. |
 | H1 | Combined report groups by type | Fixed (main trigger) | pending | | residual: two (R) reports, first wins |
 | H2 | Combined report never works with default side names | Fixed for new installs | pending | | residual: old `Left`/`Right` options |
-| M15 | No global exception handling and no logging | Still present | pending | | |
+| M15 | No global exception handling and no logging | Still present | fixed | (this) | App hooks DispatcherUnhandledException (logged, message says unsaved work is still open, app keeps running), TaskScheduler.UnobservedTaskException and AppDomain.UnhandledException; all go to the app log. async void handlers catch and log. |
 | M10 | Closing with unsaved changes asks twice | Still present | fixed | fb155af | After "No" the editor is back to the saved state, so it is not dirty and a second close doesn't ask. |
 | M3 | UI selection state saved and changes export colours | Still present | fixed | fb155af, 4d2a0c1 | Selection not saved; exports draw circles in the author's colour (the selected one too). Test: `M3_ExportedColour_IsTheAuthorColour_EvenWhenSelected`. |
-| M17 | Vulnerable / unused NuGet packages | Worse | pending | | |
+| M17 | Vulnerable / unused NuGet packages | Worse | fixed | (this) | System.Security.Cryptography.Xml pinned to 10.0.16 (patched; FreeSpire.XLS pulls in 4.5.0). fo-dicom.Codecs is now used (R4-L3). |
 | R2-M5 | Partially valid JSON loads and crashes later | Still present | fixed | ce22530 | `ReportService.Normalize`: null records, lists and dictionaries repaired, missing names rebuilt, repairs listed to the user. Users checked in `UserService.Reload`. |
-| M16 | Concurrent use or locked files: last writer wins | Still present | pending | | |
+| M16 | Concurrent use or locked files: last writer wins | Still present | fixed | (this) | Single instance per data folder (named Global mutex, any Windows account): a second copy says the app is already open and exits. Saves stay atomic (R3-C1). |
 | R2-M6 | Two reports with the same ReportId | Still present | fixed | ce22530 | Duplicate ReportIds get new IDs at load (user told); `UpdateReport` finds the report by reference first; `AddReport` never adds a second report with the same ID. |
 | M7 | Editor rewrites the project name in another format | Still present | fixed | fb155af | One name format, `InspectionReportModel.BuildProjectName` ("Type * Tail (Side)", Report Entry's), used by the editor too. |
 | R2-M7 | EXIF orientation ignored | Still present | pending | | |
@@ -68,21 +68,21 @@ Product decisions taken while fixing are listed at the end.
 | R2-M2 | Delete Image during an export crashes the export | Still present | fixed | fb155af, 4d2a0c1 | Save exports from its own snapshot (new objects), so Delete Image during an export can't change it; a second Save while one runs is ignored. Test: `R2M2_DeleteImageDuringSave_DoesNotCrash`. |
 | M8 | Export overwrites same-name files, mislabels formats | Partly fixed | fixed | 4d2a0c1 | Same as R4-L4. |
 | R2-M1 | Exported image held open crashes Save | Changed | fixed | 4d2a0c1 | A JPEG held open by another program is listed ("open in another program; the previous export of it is still there"), the rest is exported. |
-| M13 | Excel → PDF flow weak points, no PDF without Excel | Still present | pending | | |
-| M12 | Excel status mapping duplicated; header fields never filled | Still present | pending | | |
-| M1 | Circle radius wrong on non-square images | Still present | pending | | |
-| M11 | "Zoom out" makes large images bigger | Still present | pending | | |
+| M13 | Excel → PDF flow weak points, no PDF without Excel | Still present | fixed | (this) | With Excel installed the workbook still opens for editing first; without Excel (or if it can't start) the PDF is made directly from the filled template. PDF written on a worker thread via a temp file; temp workbook deleted; async void caught and logged. |
+| M12 | Excel status mapping duplicated; header fields never filled | Still present | fixed | (this) | ExcelReportService: one 44-cell map (case ignored), header filled (tail number C9, reason I9; location F9 left for the inspector), pictures without a cell listed to the user. Editor copy deleted. |
+| M1 | Circle radius wrong on non-square images | Still present | fixed | (this) | Drawn radius measured in pixels (passes through the pointer in every direction), stored as a fraction of the width like resize. |
+| M11 | "Zoom out" makes large images bigger | Still present | fixed | (this) | Zoom-out limit = min(0.1, half the fit scale); zooming out never enlarges, zooming in never shrinks. |
 | R2-M3 | Delete Image silently saves every other pending edit | Still present | fixed | fb155af | Delete Image no longer saves the report: it removes the image from the working copy (unsaved change); the app's copy goes to the Recycle Bin when the report is saved; "No" brings the image back. |
 | M18 | Problems in the AI analysis flow | Changed | pending | | see R4-H2, R4-M1, R4-M4 |
-| M2 | Hit-testing uses mixed units | Worse | pending | | see R4-M3 |
-| M5 | New images default to "serviceable" | Still present | pending | | |
+| M2 | Hit-testing uses mixed units | Worse | fixed | (this) | See R4-M3. |
+| M5 | New images default to "serviceable" | Still present | fixed | (this) | New pictures start as לא נבדק (not reviewed); the button marks שמיש / גו"ז. Save says how many are still not reviewed (no question); Excel leaves their cell empty. Existing stored statuses are kept. |
 | M4 | "Unserviceable" button never turns red | Fixed | was fixed | | tooltip spelling fixed with M5 |
-| R2-M4 | Image paths from the JSON opened unchecked (UNC) | Still present | pending | | |
-| R2-M9 | `[Deleted User]` and admin offered as Inspector/Verifier | Still present | pending | | |
-| R3-M2 | Disk fills up with no warning | Worse | pending | | |
-| M9 | Report Entry drops images with the same name | Still present | pending | | |
+| R2-M4 | Image paths from the JSON opened unchecked (UNC) | Still present | fixed | (this) | AppPaths.IsSafeToOpen: network (\\server), device and '..' paths from a report file are never opened (loader, thumbnails, Hub preview, missing check); such pictures stay in the report as 'can't be opened'. |
+| R2-M9 | `[Deleted User]` and admin offered as Inspector/Verifier | Still present | fixed | (this) | Report Entry offers only real non-admin accounts; the editor no longer offers assignees at all (R2-H3). |
+| R3-M2 | Disk fills up with no warning | Worse | fixed | (this) | Warning (not a block) below 5 GB free on the data folder's disk at start-up and on Submit. |
+| M9 | Report Entry drops images with the same name | Still present | fixed | (this) | Same-name pictures from different folders are both kept (L7 (2).jpg); the same file picked twice counts once; per report folder named by its ID. |
 | M6 | Report Entry drops the Test Date | Fixed | was fixed | | |
-| L1 | Thumbnails decode at full resolution | Worse | pending | | see R4-M5 |
+| L1 | Thumbnails decode at full resolution | Worse | fixed | (this) | See R4-M5. |
 | L2 | Thumbnail converter throws on a corrupt image | Fixed | was fixed | | |
 | R3-L4 | Timestamps from the local clock | Still present | pending | | |
 | L10 | Build warnings | Worse | pending | | |
@@ -102,9 +102,9 @@ Product decisions taken while fixing are listed at the end.
 | R3-L2 | Trailing colons in Hebrew PDF labels | Not re-tested | pending | | |
 | L7 | Deleting a project leaves its folders | Still present | pending | | |
 | R2-L5 | Hub "Next" past the end | Still present | pending | | |
-| R2-L6 | Two queued Submit commands create two reports | Still present | pending | | |
-| R3-L1 | Failed submit leaves copied images | Still present | pending | | |
-| R2-L3 | Every copy fails, report still created | Still present | pending | | |
+| R2-L6 | Two queued Submit commands create two reports | Still present | fixed | (this) | Submit ignores a second click while one runs. |
+| R3-L1 | Failed submit leaves copied images | Still present | fixed | (this) | A report that can't be saved is not kept in memory and its copied pictures are removed. |
+| R2-L3 | Every copy fails, report still created | Still present | fixed | (this) | If no picture could be copied no empty report is created; partial failures are listed in one message. |
 | R2-L10 | Accessibility gaps | Still present | pending | | |
 | R2-L8 | Dates always in US format | Still present | pending | | |
 | G-6 | Any assignee can delete a whole report | Still present | pending | | |
@@ -117,10 +117,10 @@ Product decisions taken while fixing are listed at the end.
 
 | ID | Clone | Status | Commit | Notes |
 |---|---|---|---|---|
-| D1 | Excel cell map and Excel → PDF flow, twice | pending | | |
+| D1 | Excel cell map and Excel → PDF flow, twice | fixed | (this) | One copy in ExcelReportService; the editor's unbound copy removed. |
 | D2 | Render + circles + JPG, three times | fixed | 4d2a0c1 | `PictureRenderer` (load, colour filter, compose + JPEG) and `ReportExporter` (names, per-picture export, report folder) replace the three copies. |
 | D3 | Six unused converters | pending | | |
-| D4 | Two `ImageItemModel` classes | pending | | |
+| D4 | Two `ImageItemModel` classes | fixed | (this) | The unused Models/ImageItemModel.cs removed. |
 | D5 | Add/Remove per option list | pending | | |
 | D6 | Same property-setter body | pending | | |
 | D7 | Image sort order twice | pending | | |
@@ -161,3 +161,12 @@ Each was taken as the safest user-preserving option; the Command Center or the u
 13. **The detector refuses unvalidated settings or model files** (checksums in `fod_deploy.json`); manual inspection keeps working, the Detect button says "(unavailable)" and still retries on click (R4-M7, R4-L1).
 14. **Public detector API:** `Detect` now returns `FodDetection`, which is still an `IReadOnlyList<FodCircle>` (existing code compiles unchanged); setup faults are `FodSetupException` (wrapping the former `FileNotFoundException`), too-small pictures `FodInputException`.
 15. **Tests never touch the real Recycle Bin** (`RecycleBin.Override`).
+16. **Data folder:** `%ProgramData%\MyUserApp` by default (shared by all Windows accounts on the station), overridable by `data_root.txt` next to the program. Existing data is **copied** there automatically on the first start; the old files are left in place (nothing deleted).
+17. **Passwords:** hashed automatically on the first start; existing logins keep working. `admin`/`123`, new accounts and passwords reset by the admin must be changed at the next login. Minimum length 4, not the user name, not 123/000 (kept low for the offline station). Plain-text copies in `users.json.bak` and `backup\` are overwritten with the hashed file. `users.json` removed from the repository.
+18. **Assignments:** only the administrator changes Inspector/Verifier (Admin Panel → Report Assignments); the editor shows them read-only. The admin may set the same person for both (a warning is shown, not a block).
+19. **Excel/PDF:** the Excel editing step stays when Excel is installed; without Excel the PDF is made directly. The shot location (F9) is not recorded by the app and is left for the inspector.
+20. **Statuses:** new pictures start "לא נבדק" (not reviewed). Statuses already stored in reports are kept as they are (an old "שמיש" may have been the old default; it can't be told apart). Save reports how many are still not reviewed but never asks.
+21. **Circles stored in a DICOM** are shown read-only in their own colour and are not copied into the report.
+22. **Single instance:** one copy of the app per data folder on the computer; a second copy explains and exits.
+23. **Unhandled errors** are logged and shown, and the app keeps running so the user can save (instead of closing).
+24. **Low disk space** (under 5 GB) warns at start-up and on Submit; nothing is blocked.

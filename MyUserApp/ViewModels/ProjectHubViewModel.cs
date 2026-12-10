@@ -1,8 +1,6 @@
-﻿using ClosedXML.Excel; // לעריכת האקסל
-using Microsoft.Win32;
+﻿using Microsoft.Win32;
 using MyUserApp.Models;
 using MyUserApp.Services;
-using Spire.Xls;       // להמרה ל-PDF
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -187,154 +185,91 @@ namespace MyUserApp.ViewModels
             UpdateImageDisplay();
         }
 
-        private readonly Dictionary<string, string> _imageCellMapping = new Dictionary<string, string>     
-        {
-
-        { "L7", "I13" },
-        { "L8", "I14" },
-        { "L9", "I15" },
-        { "L10", "I16" },
-        { "L11", "I17" },
-        { "L11A", "I18" },
-        { "L12", "I19" },
-        { "L12A", "I20" },
-        { "L13", "I21" },
-        { "L14", "I22" },
-        { "L15", "I23" },
-        { "L16", "I24" },
-        { "L17H", "I25" },
-        { "L18H", "I26" },
-        { "L17", "I27" },
-        { "L18", "I28" },
-        { "L19", "I29" },
-        { "L20", "I30" },
-        { "L21H", "I31" },
-        { "L22H", "I32" },
-        { "L21", "I33" },
-        { "L22", "I34" },
-
-
-
-
-        { "R7", "D13" },
-        { "R8", "D14" },
-        { "R9", "D15" },
-        { "R10", "D16" },
-        { "R11", "D17" },
-        { "R11A", "D18" },
-        { "R12", "D19" },
-        { "R12A", "D20" },
-        { "R13", "D21" },
-        { "R14", "D22" },
-        { "R15", "D23" },
-        { "R16", "D24" },
-        { "R17H", "D25" },
-        { "R18H", "D26" },
-        { "R17", "D27" },
-        { "R18", "D28" },
-        { "R19", "D29" },
-        { "R20", "D30" },
-        { "R21H", "D31" },
-        { "R22H", "D32" },
-        { "R21", "D33" },
-        { "R22", "D34" }
-        };
-
+        /// <summary>
+        /// The combined L+R report (M12, M13): the template filled by <see cref="ExcelReportService"/> (one cell map, header
+        /// fields, unmapped pictures listed). With Excel installed the workbook opens for editing first, as before; without
+        /// it the PDF is made directly. The PDF is written on a worker thread; the temp workbook is removed afterwards.
+        /// </summary>
         private async void GenerateCombinedReport(object obj)
         {
-            if (obj is not AircraftFolder folder) return;
-
-            // 1. איתור הפרויקטים (ימין ושמאל)
-            var rightProject = folder.Projects.FirstOrDefault(p => p.ProjectName.Contains("(R)", StringComparison.OrdinalIgnoreCase));
-            var leftProject = folder.Projects.FirstOrDefault(p => p.ProjectName.Contains("(L)", StringComparison.OrdinalIgnoreCase));
-            //var rightProject = folder.Projects.FirstOrDefault(p => p.ProjectName.Contains("(R)"));
-            //var leftProject = folder.Projects.FirstOrDefault(p => p.ProjectName.Contains("(L)"));
-
-            if (rightProject == null || leftProject == null)
+            try { await GenerateCombinedReportAsync(obj as AircraftFolder); }
+            catch (Exception ex)        // async void: nothing may escape (M15)
             {
-                MessageBox.Show("חסר פרויקט ימין (R) או שמאל (L) בתיקייה זו.", "שגיאה");
-                return;
-            }
-
-            try
-            {
-                // 2. הגדרת נתיבים (בדיוק כמו בקוד שעובד לך)
-                string templatePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Templates", "מDEX_EXCEL_דוח גוז.xlsx");
-                if (!File.Exists(templatePath))
-                {
-                    MessageBox.Show("קובץ תבנית האקסל לא נמצא!");
-                    return;
-                }
-                   
-
-
-                string tempExcelPath = Path.Combine(Path.GetTempPath(), $"CombinedReport_{Guid.NewGuid()}.xlsx");
-                File.Copy(templatePath, tempExcelPath, true);
-
-                using (var workbook = new XLWorkbook(tempExcelPath))
-                {
-                    var worksheet = workbook.Worksheet(1);
-
-                    
-                    void FillExcelFromProject(ProjectDisplayViewModel project)
-                    {
-                        if (project?.Report?.ImageStatuses == null) return;
-
-                      
-                        foreach (var statusEntry in project.Report.ImageStatuses)
-                        {
-                          
-                            string fileName = Path.GetFileNameWithoutExtension(statusEntry.Key).ToUpper();
-                            string status = statusEntry.Value;
-
-                            var mappingKey = _imageCellMapping.Keys.FirstOrDefault(k => k.ToUpper() == fileName);
-
-                            if (mappingKey != null && !string.IsNullOrEmpty(status))
-                            {
-                                string targetCell = _imageCellMapping[mappingKey];
-                                worksheet.Cell(targetCell).Value = status;
-
-                                
-                                Debug.WriteLine($"Filled Cell {targetCell} with {status} for file {fileName}");
-                            }
-                        }
-                    }
-
-                    
-                    FillExcelFromProject(leftProject);
-
-                  
-                    FillExcelFromProject(rightProject);
-
-                    workbook.Save();
-                }
-
-               
-                Process.Start(new ProcessStartInfo(tempExcelPath) { UseShellExecute = true });
-
-                MessageBox.Show("הקובץ נפתח. בצעי שינויים, שמרי, ולחצי אישור לייצוא PDF.");
-
-                string safeFolderName = string.Join("_", folder.AircraftName.Split(Path.GetInvalidFileNameChars()));
-                SaveFileDialog saveFileDialog = new SaveFileDialog
-                {
-                    Filter = "PDF Files (*.pdf)|*.pdf",
-                    FileName = $"דוח משולב {safeFolderName}.pdf"
-                };
-
-                if (saveFileDialog.ShowDialog() == true)
-                {
-                    Spire.Xls.Workbook spireWorkbook = new Spire.Xls.Workbook();
-                    spireWorkbook.LoadFromFile(tempExcelPath);
-                    spireWorkbook.SaveToFile(saveFileDialog.FileName, Spire.Xls.FileFormat.PDF);
-
-                    MessageBox.Show("!הדוח נשמר בהצלחה");
-                }
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"שגיאה: {ex.Message}");
+                AppLog.Error("Combined report failed", ex);
+                MessageBox.Show($"שגיאה בהפקת הדוח / The report could not be made:\n{ex.Message}", "שגיאה", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
+
+        private async Task GenerateCombinedReportAsync(AircraftFolder folder)
+        {
+            if (folder == null) return;
+            var rightProject = folder.Projects.Where(p => IsSide(p, "R")).ToList();
+            var leftProject = folder.Projects.Where(p => IsSide(p, "L")).ToList();
+            if (rightProject.Count == 0 || leftProject.Count == 0)
+            {
+                MessageBox.Show("חסר פרויקט ימין (R) או שמאל (L) בתיקייה זו.\nThis folder needs a right (R) and a left (L) report.", "שגיאה");
+                return;
+            }
+            // H1 residual: two reports of one side: say which one is used instead of picking silently
+            string note = "";
+            if (rightProject.Count > 1 || leftProject.Count > 1)
+                note = $"\n\nThis folder has more than one report for a side; the most recently changed one is used: " +
+                       $"{Newest(leftProject).ProjectName}, {Newest(rightProject).ProjectName}.";
+            var left = Newest(leftProject).Report;
+            var right = Newest(rightProject).Report;
+
+            var (tempExcelPath, unmapped) = await Task.Run(() => ExcelReportService.BuildCombined(left, right));
+            try
+            {
+                string unmappedNote = unmapped.Count > 0
+                    ? "\n\nPictures without a place in the template (not in the report): " + string.Join(", ", unmapped)
+                    : "";
+                bool edited = false;
+                if (ExcelReportService.ExcelInstalled())
+                {
+                    try
+                    {
+                        Process.Start(new ProcessStartInfo(tempExcelPath) { UseShellExecute = true });
+                        edited = true;
+                        MessageBox.Show("הקובץ נפתח. בצעי שינויים, שמרי, ולחצי אישור לייצוא PDF.\n" +
+                                        "The workbook is open: make your changes, save, then press OK to make the PDF." + unmappedNote + note,
+                                        "Combined report");
+                    }
+                    catch (System.ComponentModel.Win32Exception ex)
+                    {
+                        AppLog.Warn("Opening the workbook in Excel failed; making the PDF directly", ex);
+                    }
+                }
+                if (!edited)
+                    MessageBox.Show("Excel אינו מותקן - ה-PDF יופק ישירות מהתבנית המלאה.\n" +
+                                    "Excel is not installed: the PDF is made directly from the filled template." + unmappedNote + note,
+                                    "Combined report");
+
+                string safeFolderName = string.Join("_", folder.AircraftName.Split(Path.GetInvalidFileNameChars()));
+                var saveFileDialog = new SaveFileDialog { Filter = "PDF Files (*.pdf)|*.pdf", FileName = $"דוח משולב {safeFolderName}.pdf" };
+                if (saveFileDialog.ShowDialog() != true) return;
+                string pdf = saveFileDialog.FileName;
+                await Task.Run(() => ExcelReportService.SaveAsPdf(tempExcelPath, pdf));
+                MessageBox.Show($"!הדוח נשמר בהצלחה\nThe report was saved:\n{pdf}", "Combined report");
+            }
+            finally
+            {
+                try { File.Delete(tempExcelPath); } catch (Exception) { }     // still open in Excel: Windows cleans %TEMP%
+            }
+        }
+
+        /// <summary>The report's side from its own field (H2: also "Left"/"Right" of older option lists), else from its name.</summary>
+        private static bool IsSide(ProjectDisplayViewModel p, string side)
+        {
+            string s = p.Report?.AircraftSide?.Trim() ?? "";
+            if (s.Length > 0) return s.Equals(side, StringComparison.OrdinalIgnoreCase) ||
+                                     s.Equals(side == "L" ? "Left" : "Right", StringComparison.OrdinalIgnoreCase) ||
+                                     s.Equals(side == "L" ? "שמאל" : "ימין", StringComparison.OrdinalIgnoreCase);
+            return p.ProjectName.Contains($"({side})", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static ProjectDisplayViewModel Newest(List<ProjectDisplayViewModel> list) =>
+            list.OrderByDescending(p => p.Report?.LastModifiedDate ?? DateTime.MinValue).First();
 
         private string ExtractAircraftName(string projectName)
         {
@@ -484,31 +419,20 @@ namespace MyUserApp.ViewModels
         /// <summary>
         /// Asynchronously loads and displays the current preview image for the selected project.
         /// </summary>
+        private int _previewToken;
+
         private async void UpdateImageDisplay()
         {
+            int token = ++_previewToken;
             BitmapSource imageToShow = null;
             if (_selectedProject != null && _selectedProject.Report.ImagePaths.Any())
             {
                 ImageCounterText = $"Image {_currentImageIndex + 1} of {_selectedProject.Report.ImagePaths.Count}";
                 string imagePath = _selectedProject.Report.ImagePaths[_currentImageIndex];
 
-                // Load the image on a background thread to keep the UI responsive.
-                imageToShow = await Task.Run(() =>
-                {
-                    if (!File.Exists(imagePath)) return null;
-                    try
-                    {
-                        var bitmap = new BitmapImage();
-                        bitmap.BeginInit();
-                        bitmap.UriSource = new Uri(imagePath);
-                        bitmap.DecodePixelWidth = 300; // Load a smaller version for performance.
-                        bitmap.CacheOption = BitmapCacheOption.OnLoad;
-                        bitmap.EndInit();
-                        bitmap.Freeze(); // Make it thread-safe.
-                        return bitmap;
-                    }
-                    catch { return null; } // Handle potential file errors.
-                });
+                // background load (DICOM too, R4-M5); network paths from the file are never opened (R2-M4)
+                imageToShow = await ThumbnailLoader.LoadAsync(imagePath) as BitmapSource;
+                if (token != _previewToken) return;          // a newer selection is loading
             }
 
             // If no image could be loaded, use the default placeholder.

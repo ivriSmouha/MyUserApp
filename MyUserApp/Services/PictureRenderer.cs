@@ -30,6 +30,7 @@ namespace MyUserApp.Services
         public static SKBitmap Load(string path, out DicomFile dicom)
         {
             dicom = null;
+            if (!AppPaths.IsSafeToOpen(path)) throw new PictureException("the app does not open network or unusual paths from a report file");
             if (!File.Exists(path)) throw new PictureException("the file is missing");
             if (IsDicom(path))
             {

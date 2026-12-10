@@ -192,7 +192,11 @@ namespace MyUserApp.ViewModels
 
             Reasons = new ObservableCollection<string>(options.Reasons);
 
-            Usernames = new ObservableCollection<string>(UserService.Instance.Users.Select(u => u.Username));
+            // R2-M9: only real accounts can be assigned (not the "[Deleted User]" placeholder, not administrators)
+
+            Usernames = new ObservableCollection<string>(UserService.Instance.Users
+
+                .Where(u => !u.IsAdmin && u.Username != UserService.DeletedUserUsername).Select(u => u.Username));
 
             
 
@@ -334,13 +338,35 @@ namespace MyUserApp.ViewModels
 
 
 
+        private bool _submitting;      // R2-L6: a second click (or a queued command) while one submit runs does nothing
+
         private void SubmitReport(object obj)
+
+        {
+
+            if (_submitting) return;
+
+            _submitting = true;
+
+            try { SubmitReportOnce(); }
+
+            finally { _submitting = false; }
+
+        }
+
+
+
+        private void SubmitReportOnce()
 
         {
 
             // Create a dedicated folder to store the report's images.
 
-            string reportImageFolder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ReportImages", Guid.NewGuid().ToString());
+            var reportId = Guid.NewGuid();
+
+            // M14: the data folder, not the program folder; one folder per report, named by its ID
+
+            string reportImageFolder = Path.Combine(AppPaths.ReportImages, reportId.ToString());
 
             Directory.CreateDirectory(reportImageFolder);
 
@@ -350,32 +376,37 @@ namespace MyUserApp.ViewModels
 
             var newImagePaths = new List<string>();
 
-            foreach (string originalPath in SelectedImagePaths)
-
+            // M9: two pictures with the same name (from different folders) both stay: the second becomes "L7 (2).jpg"
+            var failed = new List<string>();
+            foreach (string originalPath in SelectedImagePaths.Distinct(StringComparer.OrdinalIgnoreCase))
             {
-
-                string destinationPath = Path.Combine(reportImageFolder, Path.GetFileName(originalPath));
-
+                string name = Path.GetFileNameWithoutExtension(originalPath), ext = Path.GetExtension(originalPath);
+                string destinationPath = Path.Combine(reportImageFolder, name + ext);
+                for (int n = 2; File.Exists(destinationPath); n++) destinationPath = Path.Combine(reportImageFolder, $"{name} ({n}){ext}");
                 try
-
                 {
-
                     File.Copy(originalPath, destinationPath);
-
                     newImagePaths.Add(destinationPath);
-
                 }
-
                 catch (Exception ex)
-
                 {
-
-                    MessageBox.Show($"Error copying file {Path.GetFileName(originalPath)}: {ex.Message}");
-
+                    AppLog.Error($"Copying {originalPath} into the report failed", ex);
+                    failed.Add($"{Path.GetFileName(originalPath)}: {ex.Message}");
                 }
-
             }
-
+            // R2-L3: pictures were chosen but none could be copied: no empty report is created; the user can retry
+            if (SelectedImagePaths.Count > 0 && newImagePaths.Count == 0)
+            {
+                TryRemoveFolder(reportImageFolder);
+                MessageBox.Show("None of the pictures could be copied, so the report was not created:\n- " + string.Join("\n- ", failed),
+                                "Report not created", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            if (failed.Count > 0)
+                MessageBox.Show("These pictures could not be copied into the report (the report is created without them; add them later in the editor):\n- " +
+                                string.Join("\n- ", failed), "Pictures not added", MessageBoxButton.OK, MessageBoxImage.Warning);
+            if (DiskSpace.LowSpaceWarning(AppPaths.DataRoot) is string low)       // R3-M2
+                MessageBox.Show(low, "Disk space", MessageBoxButton.OK, MessageBoxImage.Warning);
 
 
             // Assemble the new report model.
@@ -384,7 +415,9 @@ namespace MyUserApp.ViewModels
 
             {
 
-                ProjectName = $"{SelectedAircraftType} * {SelectedTailNumber} ({SelectedAircraftSide})",
+                ReportId = reportId,
+
+                ProjectName = InspectionReportModel.BuildProjectName(SelectedAircraftType, SelectedTailNumber, SelectedAircraftSide),
 
                 AircraftType = SelectedAircraftType,
 
@@ -412,7 +445,17 @@ namespace MyUserApp.ViewModels
 
             // Add the report to the central service and notify for navigation.
 
-            ReportService.Instance.AddReport(newReport);
+            if (!ReportService.Instance.AddReport(newReport))
+
+            {
+
+                // R3-L1: the report could not be saved (the user was told why): its copied pictures are removed again
+
+                TryRemoveFolder(reportImageFolder);
+
+                return;
+
+            }
 
             MessageBox.Show("Report submitted successfully!", "Success");
 
@@ -420,6 +463,14 @@ namespace MyUserApp.ViewModels
 
         }
 
+        /// <summary>Removes a report-images folder this screen created (only inside the app's ReportImages folder).</summary>
+        private static void TryRemoveFolder(string folder)
+        {
+            try
+            {
+                if (AppPaths.IsInside(folder, AppPaths.ReportImages) && Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+            }
+            catch (Exception ex) { AppLog.Warn($"Could not remove {folder}", ex); }
+        }
     }
-
 }

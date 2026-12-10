@@ -6,8 +6,6 @@ using MyUserApp.ViewModels.Commands;
 using SkiaSharp;
 using System.Collections.ObjectModel;
 using System.IO;
-using ClosedXML.Excel; // לעריכת האקסל
-using Spire.Xls;       // להמרה ל-PDF
 using System.Diagnostics; // לפתיחת הקובץ במחשב
 using System.Windows;
 using FellowOakDicom;
@@ -78,6 +76,13 @@ namespace MyUserApp.ViewModels
 
         // the DICOM picture on screen as the loader opened it (handed to the FOD detector)
         private (string Path, DicomFile File)? _loadedDicom;
+        /// <summary>
+        /// R4-M6: circles already stored in the shown DICOM (the inspectors' circles from the vendor viewer, or an earlier
+        /// export). Shown read-only in their own colour; they are the file's record, not the report's, so they are never
+        /// edited, saved into the report or written twice.
+        /// </summary>
+        private List<MyUserApp.DicomAnnotations.ImageEllipse> _fileCircles = new();
+        public int FileCircleCount => _fileCircles.Count;
         private int _loadId;                    // increases with every picture load; a stale load is dropped
         private SKPoint _interactionStartPoint;
         private SKPoint _panStartOffset;
@@ -85,6 +90,7 @@ namespace MyUserApp.ViewModels
 
         // Canvas view transformation state
         private float _zoomScale = 1.0f;
+        private float _fitScale = 1.0f;      // M11: the scale that fits the picture; zooming out may go to half of it
         private SKPoint _panOffset = SKPoint.Empty;
         private float _rotationDegrees = 0f;
         private SKImageInfo _lastCanvasInfo;
@@ -216,7 +222,6 @@ namespace MyUserApp.ViewModels
         public ObservableCollection<string> TailNumbers { get; }
         public ObservableCollection<string> AircraftSides { get; }
         public ObservableCollection<string> Reasons { get; }
-        public ObservableCollection<string> Usernames { get; }
         public ObservableCollection<string> TestDates { get; }
         #endregion
 
@@ -272,8 +277,10 @@ namespace MyUserApp.ViewModels
         public string ReportTailNumber { get => _report.TailNumber; set { if (_report.TailNumber == value) return; _report.TailNumber = value; UpdateProjectNameAndSetDirty(); OnPropertyChanged(); } }
         public string ReportAircraftSide { get => _report.AircraftSide; set { if (_report.AircraftSide == value) return; _report.AircraftSide = value; UpdateProjectNameAndSetDirty(); OnPropertyChanged(); } }
         public string ReportReason { get => _report.Reason; set { if (_report.Reason == value) return; _report.Reason = value; SetDirty(); OnPropertyChanged(); } }
-        public string ReportInspectorName { get => _report.InspectorName; set { if (_report.InspectorName == value) return; _report.InspectorName = value; SetDirty(); OnPropertyChanged(); } }
-        public string ReportVerifierName { get => _report.VerifierName; set { if (_report.VerifierName == value) return; _report.VerifierName = value; SetDirty(); OnPropertyChanged(); } }
+        // R2-H3: who inspects and who verifies is set when the report is created and changed only by the administrator
+        // (Admin Panel, Report Assignments); in the editor it is shown, not editable, so no assignee can make themselves both.
+        public string ReportInspectorName => _report.InspectorName;
+        public string ReportVerifierName => _report.VerifierName;
         public string ReportTestDate
         {
             get => _report.TestDate;
@@ -317,7 +324,6 @@ namespace MyUserApp.ViewModels
 
         #region Commands
 
-        public ICommand GenerateExcelReportCommand { get; }
         public ICommand UndoCommand { get; }
         public ICommand RedoCommand { get; }
         public ICommand DeleteAnnotationCommand { get; }
@@ -388,7 +394,6 @@ namespace MyUserApp.ViewModels
             TailNumbers = new ObservableCollection<string>(options.TailNumbers);
             AircraftSides = new ObservableCollection<string>(options.AircraftSides);
             Reasons = new ObservableCollection<string>(options.Reasons);
-            Usernames = new ObservableCollection<string>(UserService.Instance.Users.Select(u => u.Username));
             TestDates = new ObservableCollection<string>(options.TestDates);
             ExportSelectedImagesCommand = new RelayCommand(async _ => await ExportSelectedImagesAsync());
 
@@ -408,7 +413,6 @@ namespace MyUserApp.ViewModels
             SaveOnlyCommand = new RelayCommand(async _ => await SaveAndExportFullReportAsync());
             SaveCommand = new RelayCommand(async _ => await SaveAndExportFullReportAsync());
 
-            GenerateExcelReportCommand = new RelayCommand(async _ => await GenerateExcelReportAsync());
             ExportSingleImageCommand = new RelayCommand(ExportSingleImage);
             // ADDED: Call the new method to initialize cursors.
             InitializeCursors();
@@ -418,8 +422,16 @@ namespace MyUserApp.ViewModels
         /// <summary>
         /// Asynchronously initializes the ViewModel, loading the first image.
         /// </summary>
+        private string _missingSummary;
+
         public async Task InitializeAsync()
         {
+            // R3-H1: say once which pictures can't be found (the first one shown also says so itself when it loads)
+            var missing = _report.ImagePaths.Where(p => !AppPaths.LocalFileExists(p)).ToList();
+            _missingSummary = missing.Count == 0 ? null
+                : $"{missing.Count} picture(s) of this report can't be found (their circles and status are kept):\n" +
+                  string.Join("\n", missing.Take(5)) + (missing.Count > 5 ? $"\n... and {missing.Count - 5} more" : "");
+            if (_missingSummary != null && !missing.Contains(ImageThumbnails.FirstOrDefault()?.FilePath)) StatusNotice = _missingSummary;
             if (ImageThumbnails.Any())
             {
                 SelectedImage = ImageThumbnails.First();
@@ -509,19 +521,21 @@ namespace MyUserApp.ViewModels
             _currentBitmap?.Dispose();
             _currentBitmap = null;
             _loadedDicom = null;
+            _fileCircles = new();
             InvalidateCanvas();
 
             SKBitmap bitmap = null;
             DicomFile dicom = null;
+            List<MyUserApp.DicomAnnotations.ImageEllipse> fileCircles = null;
             string problem = null;
             if (path != null)
             {
                 try
                 {
-                    (bitmap, dicom) = await Task.Run(() =>
+                    (bitmap, dicom, fileCircles) = await Task.Run(() =>
                     {
                         var bmp = PictureRenderer.Load(path, out var file);
-                        return (bmp, file);
+                        return (bmp, file, ReadFileCircles(file, path));
                     });
                 }
                 catch (PictureException ex) { problem = ex.Message; }
@@ -540,10 +554,13 @@ namespace MyUserApp.ViewModels
 
             _currentBitmap = bitmap;
             _loadedDicom = dicom != null ? (path, dicom) : null;
+            _fileCircles = fileCircles ?? new();
+            OnPropertyChanged(nameof(FileCircleCount));
             if (problem != null)
             {
                 AppLog.Warn($"Picture not shown: {path}: {problem}");
-                StatusNotice = $"{Path.GetFileName(path)} can't be shown: {problem}. Its circles and status are kept.\n{path}";
+                StatusNotice = $"{Path.GetFileName(path)} can't be shown: {problem}. Its circles and status are kept.\n{path}" +
+                               (_missingSummary != null && _report.ImagePaths.Count(p => !AppPaths.LocalFileExists(p)) > 1 ? "\n\n" + _missingSummary : "");
             }
 
             if (path == null)
@@ -632,127 +649,12 @@ namespace MyUserApp.ViewModels
                 return;
             }
             var outcome = await Task.Run(() => ReportExporter.ExportReport(snapshot));
-            MessageBox.Show(outcome.Message("הדוח נשמר / Report saved"), "Save Complete", MessageBoxButton.OK,
+            // M5: say (without asking) how many pictures nobody has marked yet
+            int notReviewed = snapshot.ImagePaths.Count(p => !snapshot.ImageStatuses.TryGetValue(p, out var st) || st == ImageItemModel.NotReviewed);
+            string title = "הדוח נשמר / Report saved" + (notReviewed > 0
+                ? $"\n{notReviewed} picture(s) are still \"{ImageItemModel.NotReviewed}\" (not reviewed)." : "");
+            MessageBox.Show(outcome.Message(title), "Save Complete", MessageBoxButton.OK,
                             outcome.Fatal == null && outcome.Failures.Count == 0 ? MessageBoxImage.Information : MessageBoxImage.Warning);
-        }
-
-        // מילון המיקומים )
-        private readonly Dictionary<string, string> _imageCellMapping = new Dictionary<string, string>
-        {
-        
-        { "L7", "I13" },
-        { "L8", "I14" },
-        { "L9", "I15" },
-        { "L10", "I16" },
-        { "L11", "I17" },
-        { "L11A", "I18" },
-        { "L12", "I19" },
-        { "L12A", "I20" },
-        { "L13", "I21" },
-        { "L14", "I22" },
-        { "L15", "I23" },
-        { "L16", "I24" },
-        { "L17H", "I25" },
-        { "L18H", "I26" },
-        { "L17", "I27" },
-        { "L18", "I28" },
-        { "L19", "I29" },
-        { "L20", "I30" },
-        { "L21H", "I31" },
-        { "L22H", "I32" },
-        { "L21", "I33" },
-        { "L22", "I34" },
-
-        
-
-        
-        { "R7", "D13" },
-        { "R8", "D14" },
-        { "R9", "D15" },
-        { "R10", "D16" },
-        { "R11", "D17" },
-        { "R11A", "D18" },
-        { "R12", "D19" },
-        { "R12A", "D20" },
-        { "R13", "D21" },
-        { "R14", "D22" },
-        { "R15", "D23" },
-        { "R16", "D24" },
-        { "R17H", "D25" },
-        { "R18H", "D26" },
-        { "R17", "D27" },
-        { "R18", "D28" },
-        { "R19", "D29" },
-        { "R20", "D30" },
-        { "R21H", "D31" },
-        { "R22H", "D32" },
-        { "R21", "D33" },
-        { "R22", "D34" }
-        };
-
-        private async Task GenerateExcelReportAsync()
-        {
-            try
-            {
-                // 1. הגדרת נתיבים
-                string templatePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Templates", "מDEX_EXCEL_דוח גוז.xlsx");
-                if (!File.Exists(templatePath))
-                {
-                    MessageBox.Show("קובץ תבנית האקסל לא נמצא בתיקיית Templates!");
-                    return;
-                }
-
-                // יצירת עותק עבודה זמני
-                string tempExcelPath = Path.Combine(Path.GetTempPath(), $"Report_{Guid.NewGuid()}.xlsx");
-                File.Copy(templatePath, tempExcelPath, true);
-
-                // 2. מילוי נתונים ראשוני עם ClosedXML
-                using (var workbook = new XLWorkbook(tempExcelPath))
-                {
-                    var worksheet = workbook.Worksheet(1); // הגיליון הראשון
-
-                    foreach (var img in ImageThumbnails)
-                    {
-                        string fileName = Path.GetFileNameWithoutExtension(img.FilePath);
-                        if (_imageCellMapping.ContainsKey(fileName))
-                        {
-                            string cellAddress = _imageCellMapping[fileName];
-                            worksheet.Cell(cellAddress).Value = img.Status;
-                        }
-                    }
-                    workbook.Save();
-                }
-
-                // 3. פתיחת הקובץ כדי שהמשתמש יוכל לערוך
-                // זה יפתח את האקסל המותקן במחשב (או כל תוכנה אחרת שפותחת .xlsx)
-                Process.Start(new ProcessStartInfo(tempExcelPath) { UseShellExecute = true });
-
-                // 4. הודעה למשתמש לחכות לסיום העריכה
-                MessageBox.Show("קובץ האקסל נפתח.\n" +
-                                "אנא בצעי את השינויים הרצויים, שמרי את הקובץ (Ctrl+S) באקסל,\n" +
-                                "ורק אז לחצי כאן על אישור כדי להפיק PDF.",
-                                "המתנה לעריכה", MessageBoxButton.OK, MessageBoxImage.Information);
-
-                // 5. המרה ל-PDF באמצעות FreeSpire.XLS
-                SaveFileDialog saveFileDialog = new SaveFileDialog
-                {
-                    Filter = "PDF Files (*.pdf)|*.pdf",
-                    FileName = "דוח_מסקנות_סופי.pdf"
-                };
-
-                if (saveFileDialog.ShowDialog() == true)
-                {
-                    Spire.Xls.Workbook spireWorkbook = new Spire.Xls.Workbook();
-                    spireWorkbook.LoadFromFile(tempExcelPath);
-                    spireWorkbook.SaveToFile(saveFileDialog.FileName, Spire.Xls.FileFormat.PDF);
-
-                    MessageBox.Show("הדוח נשמר בהצלחה!", "סיום", MessageBoxButton.OK, MessageBoxImage.Information);
-                }
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"שגיאה בתהליך: {ex.Message}");
-            }
         }
 
         private async void ExportSingleImage(object obj)
@@ -929,6 +831,16 @@ namespace MyUserApp.ViewModels
                     annotationsToDraw.Add(_previewAnnotation);
                 }
 
+                // R4-M6: the file's own circles first (underneath), thin and in the colour stored with them
+                paint.PathEffect = null;
+                foreach (var e in _fileCircles)
+                {
+                    paint.Color = ParseRgb(e.Color);
+                    paint.StrokeWidth = 1.5f / _zoomScale;
+                    canvas.DrawOval((float)(e.Cx - _currentBitmap.Width / 2.0), (float)(e.Cy - _currentBitmap.Height / 2.0),
+                                    (float)e.Rx, (float)e.Ry, paint);
+                }
+
                 foreach (var annotation in annotationsToDraw)
                 {
                     bool isPreview = annotation == _previewAnnotation;
@@ -1035,9 +947,9 @@ namespace MyUserApp.ViewModels
                     float clampedX = Math.Max(0f, Math.Min(1f, currentImagePoint.Value.X));
                     float clampedY = Math.Max(0f, Math.Min(1f, currentImagePoint.Value.Y));
 
-                    double dx = clampedX - _interactionStartPoint.X;
-                    double dy = clampedY - _interactionStartPoint.Y;
-                    _previewAnnotation.Radius = Math.Sqrt(dx * dx + dy * dy);
+                    // M1: the circle passes through the pointer in every direction (pixels; Radius is a fraction of the width)
+                    _previewAnnotation.Radius = PixelDistance(new SKPoint(clampedX, clampedY), _interactionStartPoint.X, _interactionStartPoint.Y)
+                                                / _currentBitmap.Width;
                     InvalidateCanvas();
                     break;
             }
@@ -1080,7 +992,11 @@ namespace MyUserApp.ViewModels
             if (_lastCanvasInfo.Width == 0) return;
 
             float oldScale = _zoomScale;
-            _zoomScale = Math.Clamp(_zoomScale * factor, 0.1f, 10.0f);
+            // M11: the lower limit follows the picture (a large DICOM fits below 0.1), and zooming out never enlarges
+            float min = Math.Min(0.1f, _fitScale * 0.5f);
+            _zoomScale = Math.Clamp(_zoomScale * factor, min, 10.0f);
+            if (factor < 1f) _zoomScale = Math.Min(_zoomScale, oldScale);
+            if (factor > 1f) _zoomScale = Math.Max(_zoomScale, oldScale);
             float scaleRatio = _zoomScale / oldScale;
 
             float canvasCenterX = _lastCanvasInfo.Width / 2f;
@@ -1147,8 +1063,7 @@ namespace MyUserApp.ViewModels
             "17H", "18H", "17", "18", "19", "20", "21H", "22H", "21", "22"
         };
 
-        private static readonly string ReportImagesRoot =
-    Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ReportImages");
+        private static string ReportImagesRoot => AppPaths.ReportImages;     // M14: the data folder
 
 
         /// <summary>
@@ -1353,6 +1268,7 @@ namespace MyUserApp.ViewModels
             var widthScale = (float)_lastCanvasInfo.Width / _currentBitmap.Width;
             var heightScale = (float)_lastCanvasInfo.Height / _currentBitmap.Height;
             _zoomScale = Math.Min(widthScale, heightScale);
+            _fitScale = _zoomScale;
             _panOffset = SKPoint.Empty;
             _rotationDegrees = 0f;
             InvalidateCanvas();
@@ -1635,9 +1551,10 @@ namespace MyUserApp.ViewModels
             for (int i = CurrentAnnotations.Count - 1; i >= 0; i--)
             {
                 var annotation = CurrentAnnotations[i];
-                double dist = Math.Sqrt(Math.Pow(relativePoint.X - annotation.CenterX, 2) + Math.Pow(relativePoint.Y - annotation.CenterY, 2));
-                double relativeHitRadius = annotation.Radius + (5 / (_currentBitmap.Width * _zoomScale));
-                if (dist <= relativeHitRadius) return annotation;
+                // R4-M3 / M2: measured in image pixels, so the grab band is the same all round (it was 23 % wider above
+                // and below on a 3520 x 4318 picture); 5 screen pixels outside the line still grab it
+                double rPx = annotation.Radius * _currentBitmap.Width;
+                if (PixelDistance(relativePoint, annotation.CenterX, annotation.CenterY) <= rPx + 5 / _zoomScale) return annotation;
             }
             return null;
         }
@@ -1665,7 +1582,8 @@ namespace MyUserApp.ViewModels
             _editDragging = false;
             double rPx = annotation.Radius * _currentBitmap.Width;
             double rim = Math.Min(10 / _zoomScale, 0.35 * rPx);      // rim band, image pixels
-            bool onRim = PixelDistance(imagePoint, annotation.CenterX, annotation.CenterY) >= rPx - rim;
+            // R4-M3: the resize band is centred on the visible line (inside and just outside it)
+            bool onRim = Math.Abs(PixelDistance(imagePoint, annotation.CenterX, annotation.CenterY) - rPx) <= rim;
             _currentMode = onRim ? InteractionMode.Resizing : InteractionMode.Moving;
             CurrentCanvasCursor = onRim ? Cursors.SizeNWSE : Cursors.SizeAll;
         }
@@ -1703,6 +1621,25 @@ namespace MyUserApp.ViewModels
         }
 
         private static bool IsDicomFile(string path) => PictureRenderer.IsDicom(path);
+
+        /// <summary>R4-M6: the circles stored in a DICOM's annotation layer (image pixels), or none. Never throws.</summary>
+        private static List<MyUserApp.DicomAnnotations.ImageEllipse> ReadFileCircles(DicomFile file, string path)
+        {
+            if (file == null) return new();
+            try { return MyUserApp.DicomAnnotations.DicomAnnotationLayer.ReadEllipses(file.Dataset); }
+            catch (Exception ex)
+            {
+                AppLog.Warn($"The annotation layer of {path} could not be read", ex);
+                return new();
+            }
+        }
+
+        private static SKColor ParseRgb(string rgb)
+        {
+            var p = (rgb ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            return p.Length >= 3 && byte.TryParse(p[0], out var r) && byte.TryParse(p[1], out var g) && byte.TryParse(p[2], out var b)
+                ? new SKColor(r, g, b) : SKColors.LimeGreen;
+        }
 
         /// <summary>
         /// Determines if the current user is allowed to edit a given annotation.
@@ -1742,7 +1679,10 @@ namespace MyUserApp.ViewModels
     {
         public string FilePath { get; set; }
 
-        private string _status = "שמיש";
+        /// <summary>M5: the three statuses. A picture starts "not reviewed" until someone marks it.</summary>
+        public const string Serviceable = "שמיש", Unserviceable = "גו\"ז", NotReviewed = "לא נבדק";
+
+        private string _status = NotReviewed;
         public string Status
         {
             get => _status;
@@ -1771,7 +1711,7 @@ namespace MyUserApp.ViewModels
             FilePath = path;
             ToggleStatusCommand = new RelayCommand(_ =>
             {
-                Status = Status == "שמיש" ? "גו\"ז" : "שמיש";
+                Status = Status == Serviceable ? Unserviceable : Serviceable;     // not reviewed → serviceable → unserviceable → ...
                 setDirtyAction?.Invoke();
             });
         }
