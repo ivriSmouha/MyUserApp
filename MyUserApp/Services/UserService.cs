@@ -1,110 +1,135 @@
-﻿
-
 using MyUserApp.Models;
 using System.Collections.ObjectModel;
-using System.IO;
-using System.Text.Json;
 using System.Windows;
 
 namespace MyUserApp.Services
 {
-    // This singleton service is the single source of truth for all user data.
+    /// <summary>
+    /// Singleton service that is the single source of truth for user accounts (users.json).
+    /// Loading never throws: a damaged file falls back to its backup (<see cref="JsonStore"/>), and the loaded accounts are
+    /// checked (H5, R2-M5): entries without a name are dropped, "[Deleted User]" is never an admin, and there is always at
+    /// least one real admin. A save that fails tells the user and returns false instead of crashing.
+    /// </summary>
     public class UserService
     {
-        private const string FilePath = "users.json";
         public const string DeletedUserUsername = "[Deleted User]";
 
-        // --- Singleton Pattern ---
-        private static readonly UserService _instance = new UserService();
-        public static UserService Instance => _instance;
-        // --- End Singleton ---
+        private static readonly Lazy<UserService> _instance = new Lazy<UserService>(() => new UserService());
+        public static UserService Instance => _instance.Value;
 
-        // The list of users is an ObservableCollection so that the UI can update automatically
-        // anywhere it is used (e.g., in the admin panel).
-        public ObservableCollection<UserModel> Users { get; private set; }
+        /// <summary>
+        /// The list of users is an ObservableCollection so that the UI can update automatically
+        /// anywhere it is used (e.g., in the admin panel).
+        /// </summary>
+        public ObservableCollection<UserModel> Users { get; private set; } = new ObservableCollection<UserModel>();
 
-        // The private constructor ensures only one instance can be created.
         private UserService()
         {
-            LoadUsers();
+            Reload();
         }
 
-        private void LoadUsers()
+        /// <summary>User names are unique regardless of case, so they are compared that way everywhere (L9).</summary>
+        public static bool SameName(string a, string b) => string.Equals(a?.Trim(), b?.Trim(), StringComparison.OrdinalIgnoreCase);
+
+        internal void Reload()
         {
-            if (File.Exists(FilePath))
+            var result = JsonStore.Load<List<UserModel>>(AppPaths.Users);
+            var notes = new List<string>();
+            if (result.Problem != null) notes.Add(result.Problem);
+            var users = result.Value ?? new List<UserModel>();
+            bool changed = !result.Found && result.Problem == null;     // a new installation: write the defaults
+
+            int dropped = users.RemoveAll(u => u == null || string.IsNullOrWhiteSpace(u.Username));
+            if (dropped > 0) { notes.Add($"{dropped} account(s) without a user name were ignored."); changed = true; }
+            var duplicates = users.GroupBy(u => u.Username.Trim(), StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).ToList();
+            foreach (var g in duplicates)
             {
-                var json = File.ReadAllText(FilePath);
-                var usersFromFile = JsonSerializer.Deserialize<ObservableCollection<UserModel>>(json) ?? new ObservableCollection<UserModel>();
-                Users = new ObservableCollection<UserModel>(usersFromFile);
+                foreach (var extra in g.Skip(1)) users.Remove(extra);
+                notes.Add($"Account \"{g.Key}\" was listed {g.Count()} times; the first one is used.");
+                changed = true;
             }
-            else
+            foreach (var u in users.Where(u => u.Username == DeletedUserUsername && u.IsAdmin))
             {
-                // If no file exists, create the default admin user.
-                Users = new ObservableCollection<UserModel>
-                {
-                    new UserModel { Username = "admin", Password = "123", IsAdmin = true }
-                };
+                u.IsAdmin = false;
+                notes.Add($"\"{DeletedUserUsername}\" is a placeholder and can't be an administrator; admin rights removed.");
+                changed = true;
             }
-
-            EnsureSpecialUsersExist();
-        }
-
-        private void EnsureSpecialUsersExist()
-        {
-            // Ensure the special "[Deleted User]" account exists.
-            if (!Users.Any(u => u.Username == DeletedUserUsername))
+            if (!users.Any(u => u.IsAdmin && u.Username != DeletedUserUsername))
             {
-                Users.Add(new UserModel { Username = DeletedUserUsername, Password = "000", IsAdmin = false });
-                SaveUsers();
+                if (result.Found || result.Problem != null)
+                    notes.Add("No administrator account was found, so the default \"admin\" account was added.");
+                var admin = users.FirstOrDefault(u => SameName(u.Username, "admin"));
+                if (admin != null) admin.IsAdmin = true;
+                else users.Insert(0, NewDefaultAdmin());
+                changed = true;
+            }
+            if (!users.Any(u => u.Username == DeletedUserUsername))
+            {
+                users.Add(new UserModel { Username = DeletedUserUsername, Password = "000", IsAdmin = false });
+                changed = true;
+            }
+
+            Users = new ObservableCollection<UserModel>(users);
+            if (notes.Count > 0) DataProblems.Show(string.Join("\n\n", notes), "User accounts");
+            // never overwrite a file that could not be read: it was kept as *.corrupt-<time>, and the user was told
+            if (changed && (result.Found || result.Problem == null)) SaveUsers();
+        }
+
+        private static UserModel NewDefaultAdmin() => new UserModel { Username = "admin", Password = "123", IsAdmin = true };
+
+        private bool SaveUsers()
+        {
+            try
+            {
+                JsonStore.Save(AppPaths.Users, Users);
+                return true;
+            }
+            catch (DataSaveException ex)
+            {
+                DataProblems.Show(ex.Message, "User accounts not saved");
+                return false;
             }
         }
 
-
-        private void SaveUsers()
+        /// <summary>Adds a user. Returns false (after telling the user why) when the name is taken or reserved.</summary>
+        public bool AddUser(UserModel newUser)
         {
-            var json = JsonSerializer.Serialize(Users, new JsonSerializerOptions { WriteIndented = true });
-            File.WriteAllText(FilePath, json);
-        }
-
-        // The logic for adding a user now lives here.
-        public void AddUser(UserModel newUser)
-        {
-            if (Users.Any(u => u.Username.Equals(newUser.Username, System.StringComparison.OrdinalIgnoreCase)))
+            if (newUser == null || string.IsNullOrWhiteSpace(newUser.Username)) return false;
+            if (Users.Any(u => SameName(u.Username, newUser.Username)))
             {
                 MessageBox.Show("Username already exists.");
-                return;
+                return false;
             }
 
-            if (newUser.Username == DeletedUserUsername)
+            if (SameName(newUser.Username, DeletedUserUsername))
             {
                 MessageBox.Show($"'{DeletedUserUsername}' is a reserved username and cannot be created.", "Reserved Username");
-                return;
+                return false;
             }
             Users.Add(newUser);
-            SaveUsers();
+            return SaveUsers();
         }
-
 
         /// <summary>
         /// Deletes a user after reassigning their projects to the special "[Deleted User]" account.
         /// </summary>
-        public void DeleteUserAndReassignProjects(UserModel userToDelete)
+        public bool DeleteUserAndReassignProjects(UserModel userToDelete)
         {
-            if (userToDelete == null || userToDelete.Username == "admin" || userToDelete.Username == DeletedUserUsername)
+            if (userToDelete == null || SameName(userToDelete.Username, "admin") || userToDelete.Username == DeletedUserUsername)
             {
                 // This is a safety check. The UI should prevent this.
                 MessageBox.Show("This user cannot be deleted.", "Deletion Not Allowed");
-                return;
+                return false;
             }
 
             // Step 1: Reassign projects.
-            ReportService.Instance.ReassignProjects(userToDelete.Username, DeletedUserUsername);
+            if (!ReportService.Instance.ReassignProjects(userToDelete.Username, DeletedUserUsername)) return false;
 
             // Step 2: Remove the user from the collection.
             Users.Remove(userToDelete);
 
             // Step 3: Save the updated user list.
-            SaveUsers();
+            return SaveUsers();
         }
     }
 }

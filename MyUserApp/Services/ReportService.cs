@@ -1,81 +1,134 @@
 ﻿// File: MyUserApp/Services/ReportService.cs
 using MyUserApp.Models;
-using System.IO;
-using System.Text.Json;
 
 namespace MyUserApp.Services
 {
-
-
-
-    // Singleton service to manage all inspection report data.
+    /// <summary>
+    /// Singleton service that holds all inspection reports and keeps inspection_reports.json in step.
+    /// Loading never throws (a damaged file falls back to its backup, see <see cref="JsonStore"/>), and a save that
+    /// fails tells the user and returns false instead of crashing; the data in memory is kept, so the next save retries.
+    /// </summary>
     public class ReportService
     {
-        private const string FilePath = "inspection_reports.json";
-        private List<InspectionReportModel> _allReports;
-        private static readonly ReportService _instance = new ReportService();
-        public static ReportService Instance => _instance;
+        private List<InspectionReportModel> _allReports = new List<InspectionReportModel>();
+        private static readonly Lazy<ReportService> _instance = new Lazy<ReportService>(() => new ReportService());
+        public static ReportService Instance => _instance.Value;
 
-        private ReportService() { LoadReports(); }
+        private ReportService() { Reload(); }
 
-        private void LoadReports()
+        /// <summary>(Re)reads the reports file. Problems are shown to the user once.</summary>
+        internal void Reload()
         {
-            if (File.Exists(FilePath))
-            {
-                var json = File.ReadAllText(FilePath);
-                _allReports = JsonSerializer.Deserialize<List<InspectionReportModel>>(json) ?? new List<InspectionReportModel>();
-            }
-            else
-            {
-                _allReports = new List<InspectionReportModel>();
-            }
+            var result = JsonStore.Load<List<InspectionReportModel>>(AppPaths.Reports);
+            _allReports = result.Value ?? new List<InspectionReportModel>();
+            var repairs = Normalize(_allReports);
+            var problems = new List<string>();
+            if (result.Problem != null) problems.Add(result.Problem);
+            if (repairs.Count > 0) problems.Add("Some reports were repaired when loading:\n- " + string.Join("\n- ", repairs.Take(15)) +
+                                                 (repairs.Count > 15 ? $"\n- and {repairs.Count - 15} more" : ""));
+            if (problems.Count > 0) DataProblems.Show(string.Join("\n\n", problems), "Inspection reports");
         }
-
-        private void SaveReports()
-        {
-            var json = JsonSerializer.Serialize(_allReports, new JsonSerializerOptions { WriteIndented = true });
-            File.WriteAllText(FilePath, json);
-        }
-
-        public void DeleteReport(InspectionReportModel report)
-        {
-            if (report == null)
-                return;
-
-            _allReports.Remove(report);
-
-            SaveReports();
-        }
-
-        public void AddReport(InspectionReportModel report)
-        {
-            _allReports.Add(report);
-            SaveReports();
-        }
-
 
         /// <summary>
-        /// Finds an existing report by its ID and replaces it with the updated version.
-        /// This is crucial for saving annotations.
+        /// Makes loaded reports safe to use (R2-M5, R2-M6): no null records, lists or dictionaries; a name for every
+        /// report; a unique ReportId. Returns what was repaired, for the user.
         /// </summary>
-        public void UpdateReport(InspectionReportModel updatedReport)
+        internal static List<string> Normalize(List<InspectionReportModel> reports)
         {
-            // Find the index of the old report in our list.
-            int index = _allReports.FindIndex(r => r.ReportId == updatedReport.ReportId);
-
-            if (index != -1)
+            var repairs = new List<string>();
+            int nulls = reports.RemoveAll(r => r == null);
+            if (nulls > 0) repairs.Add($"{nulls} empty record(s) removed");
+            var ids = new HashSet<Guid>();
+            foreach (var r in reports)
             {
-                // If found, replace the old object with the new one.
-                _allReports[index] = updatedReport;
-                SaveReports();
+                r.ImagePaths ??= new List<string>();
+                r.ImagePaths.RemoveAll(string.IsNullOrWhiteSpace);
+                r.ImageStatuses = Clean(r.ImageStatuses);
+                r.AnnotationsByImage = Clean(r.AnnotationsByImage);
+                foreach (var key in r.AnnotationsByImage.Keys.ToList())
+                {
+                    var list = r.AnnotationsByImage[key] ?? new List<AnnotationModel>();
+                    list.RemoveAll(a => a == null);
+                    r.AnnotationsByImage[key] = list;
+                }
+                r.AdjustmentsByImage = Clean(r.AdjustmentsByImage);
+                foreach (var key in r.AdjustmentsByImage.Keys.ToList())
+                    r.AdjustmentsByImage[key] ??= new ImageAdjustmentModel();
+                if (string.IsNullOrWhiteSpace(r.ProjectName))
+                {
+                    r.ProjectName = InspectionReportModel.BuildProjectName(r.AircraftType, r.TailNumber, r.AircraftSide);
+                    repairs.Add($"report without a name named \"{r.ProjectName}\"");
+                }
+                if (r.ReportId == Guid.Empty || !ids.Add(r.ReportId))
+                {
+                    var old = r.ReportId;
+                    r.ReportId = Guid.NewGuid();
+                    ids.Add(r.ReportId);
+                    repairs.Add($"\"{r.ProjectName}\" shared its ID {old} with another report and got a new one");
+                }
             }
+            return repairs;
+        }
+
+        private static Dictionary<string, TValue> Clean<TValue>(Dictionary<string, TValue> d)
+        {
+            var clean = new Dictionary<string, TValue>();
+            if (d == null) return clean;
+            foreach (var kv in d)
+                if (!string.IsNullOrWhiteSpace(kv.Key)) clean[kv.Key] = kv.Value;
+            return clean;
+        }
+
+        /// <summary>Writes all reports. On failure the user is told and false is returned; nothing in memory is lost.</summary>
+        private bool SaveReports()
+        {
+            try
+            {
+                JsonStore.Save(AppPaths.Reports, _allReports);
+                return true;
+            }
+            catch (DataSaveException ex)
+            {
+                DataProblems.Show(ex.Message, "Inspection reports not saved");
+                return false;
+            }
+        }
+
+        public bool DeleteReport(InspectionReportModel report)
+        {
+            if (report == null) return false;
+            _allReports.Remove(report);
+            return SaveReports();
+        }
+
+        public bool AddReport(InspectionReportModel report)
+        {
+            if (report == null) return false;
+            if (_allReports.Any(r => r != report && r.ReportId == report.ReportId))
+                report.ReportId = Guid.NewGuid();     // R2-M6: never two reports with one ID
+            if (!_allReports.Contains(report)) _allReports.Add(report);
+            return SaveReports();
+        }
+
+        /// <summary>
+        /// Saves a changed report. The report is found by reference first, then by its ID (R2-M6). Returns false when
+        /// the file could not be written (the user has been told).
+        /// </summary>
+        public bool UpdateReport(InspectionReportModel updatedReport)
+        {
+            if (updatedReport == null) return false;
+            int index = _allReports.IndexOf(updatedReport);
+            if (index == -1) index = _allReports.FindIndex(r => r.ReportId == updatedReport.ReportId);
+            if (index == -1) _allReports.Add(updatedReport);
+            else _allReports[index] = updatedReport;
+            return SaveReports();
         }
 
         public List<InspectionReportModel> GetReportsForUser(string username)
         {
             if (string.IsNullOrEmpty(username)) return new List<InspectionReportModel>();
             return _allReports
-                .Where(r => r.InspectorName == username || r.VerifierName == username)
+                .Where(r => UserService.SameName(r.InspectorName, username) || UserService.SameName(r.VerifierName, username))
                 .OrderByDescending(r => r.LastModifiedDate)
                 .ToList();
         }
@@ -88,39 +141,33 @@ namespace MyUserApp.Services
         /// <summary>
         /// Safely counts the number of projects a user is assigned to without modifying data.
         /// </summary>
-        /// <returns>A tuple containing the count of projects as Inspector and Verifier.</returns>
         public (int inspectorCount, int verifierCount) GetProjectCountsForUser(string username)
         {
-            int inspectorCount = _allReports.Count(r => r.InspectorName == username);
-            int verifierCount = _allReports.Count(r => r.VerifierName == username);
+            int inspectorCount = _allReports.Count(r => UserService.SameName(r.InspectorName, username));
+            int verifierCount = _allReports.Count(r => UserService.SameName(r.VerifierName, username));
             return (inspectorCount, verifierCount);
         }
-
 
         /// <summary>
         /// Reassigns all projects from an old user to a new user directly in memory and saves to disk.
         /// </summary>
-        public void ReassignProjects(string oldUsername, string newUsername)
+        public bool ReassignProjects(string oldUsername, string newUsername)
         {
             bool changesMade = false;
             foreach (var report in _allReports)
             {
-                if (report.InspectorName == oldUsername)
+                if (UserService.SameName(report.InspectorName, oldUsername))
                 {
                     report.InspectorName = newUsername;
                     changesMade = true;
                 }
-                if (report.VerifierName == oldUsername)
+                if (UserService.SameName(report.VerifierName, oldUsername))
                 {
                     report.VerifierName = newUsername;
                     changesMade = true;
                 }
             }
-
-            if (changesMade)
-            {
-                SaveReports();
-            }
+            return !changesMade || SaveReports();
         }
     }
 }

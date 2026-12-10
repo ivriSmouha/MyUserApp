@@ -77,5 +77,9 @@
         /// A dictionary that maps an image file path to its brightness/contrast adjustments.
         /// </summary>
         public Dictionary<string, ImageAdjustmentModel> AdjustmentsByImage { get; set; } = new Dictionary<string, ImageAdjustmentModel>();
+
+        /// <summary>The one format of a report's display name (Report Entry and the editor both use it, M7).</summary>
+        public static string BuildProjectName(string aircraftType, string tailNumber, string aircraftSide) =>
+            $"{aircraftType} * {tailNumber} ({aircraftSide})";
     }
 }

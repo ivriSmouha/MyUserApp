@@ -1,28 +1,21 @@
 ﻿using MyUserApp.Models;
 using System.Collections.ObjectModel;
-using System.IO;
-using System.Linq;
-using System.Text.Json;
+using System.Globalization;
 
 namespace MyUserApp.Services
 {
     /// <summary>
-    /// A singleton service to manage loading, saving, and modifying
-    /// application-wide options like dropdown lists.
+    /// A singleton service to manage loading, saving, and modifying application-wide options like dropdown lists
+    /// (app_options.json). A damaged file is never replaced by the defaults (H5): its backup is loaded, or the defaults
+    /// are used in memory while the damaged file is kept for inspection.
     /// </summary>
     public class OptionsService
     {
-        private const string FilePath = "app_options.json";
-
-        // This is the standard singleton pattern. It ensures only one instance
-        // of this service ever exists.
-        private static readonly OptionsService _instance = new OptionsService();
-        public static OptionsService Instance => _instance;
+        private static readonly Lazy<OptionsService> _instance = new Lazy<OptionsService>(() => new OptionsService());
+        public static OptionsService Instance => _instance.Value;
 
         public AppOptionsModel Options { get; private set; }
 
-        // The constructor is private to enforce the singleton pattern.
-        // It loads the options from the file as soon as the service is created.
         private OptionsService()
         {
             LoadOptions();
@@ -30,150 +23,78 @@ namespace MyUserApp.Services
 
         public void LoadOptions()
         {
-            if (File.Exists(FilePath))
+            var result = JsonStore.Load<AppOptionsModel>(AppPaths.Options);
+            if (result.Value != null)
             {
-                try
+                var o = result.Value;
+                Options = new AppOptionsModel
                 {
-                    var json = File.ReadAllText(FilePath);
-                    // Safely deserialize. If the file is corrupt or empty, it will return null.
-                    var loadedOptions = JsonSerializer.Deserialize<AppOptionsModel>(json);
-
-                    // If loading fails or the file is empty, create new default options.
-                    if (loadedOptions == null)
-                    {
-                        CreateDefaultOptions();
-                        return;
-                    }
-
-                    // Re-wrap collections in new ObservableCollections to ensure they are valid.
-                    Options = new AppOptionsModel
-                    {
-                        AircraftTypes = new ObservableCollection<string>(loadedOptions.AircraftTypes ?? Enumerable.Empty<string>()),
-                        TailNumbers = new ObservableCollection<string>(loadedOptions.TailNumbers ?? Enumerable.Empty<string>()),
-                        AircraftSides = new ObservableCollection<string>(loadedOptions.AircraftSides ?? Enumerable.Empty<string>()),
-                        Reasons = new ObservableCollection<string>(loadedOptions.Reasons ?? Enumerable.Empty<string>()),
-                        TestDates = new ObservableCollection<string>(loadedOptions.TestDates ?? Enumerable.Empty<string>())
-                    };
-                }
-                catch // Catch potential file access or JSON format errors
-                {
-                    CreateDefaultOptions();
-                }
+                    AircraftTypes = Clean(o.AircraftTypes),
+                    TailNumbers = Clean(o.TailNumbers),
+                    AircraftSides = Clean(o.AircraftSides),
+                    Reasons = Clean(o.Reasons),
+                    TestDates = Clean(o.TestDates)
+                };
             }
             else
             {
-                CreateDefaultOptions();
+                Options = DefaultOptions();
+                if (result.Problem == null) SaveOptions();     // a new installation: write the defaults once
+            }
+            if (result.Problem != null)
+                DataProblems.Show(result.Problem + (result.Value == null ? "\n\nThe default lists are used until an option is changed." : ""), "Options");
+        }
+
+        private static ObservableCollection<string> Clean(IEnumerable<string> items) =>
+            new ObservableCollection<string>((items ?? Enumerable.Empty<string>())
+                .Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase));
+
+        private static AppOptionsModel DefaultOptions() => new AppOptionsModel
+        {
+            AircraftTypes = { "Boeing 737", "Airbus A320" },
+            AircraftSides = { "L", "R" },
+            Reasons = { "Routine Check", "Reported Issue" },
+            TailNumbers = { "N123UA", "N456SW", "N789DL" },
+            TestDates = { DateTime.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) }   // R2-L9: Gregorian, ISO
+        };
+
+        /// <summary>Writes the options. Returns false (after telling the user) when the file could not be written.</summary>
+        public bool SaveOptions()
+        {
+            try
+            {
+                JsonStore.Save(AppPaths.Options, Options);
+                return true;
+            }
+            catch (DataSaveException ex)
+            {
+                DataProblems.Show(ex.Message, "Options not saved");
+                return false;
             }
         }
 
-        private void CreateDefaultOptions()
+        /// <summary>Adds a trimmed value unless it is blank or already listed (case ignored, L5). D5: one method for every list.</summary>
+        private bool AddOption(ObservableCollection<string> list, string value)
         {
-            Options = new AppOptionsModel
-            {
-                AircraftTypes = { "Boeing 737", "Airbus A320" },
-                AircraftSides = { "L", "R"},
-                Reasons = { "Routine Check", "Reported Issue" },
-                TailNumbers = { "N123UA", "N456SW", "N789DL" },
-                TestDates = new ObservableCollection<string> { DateTime.Today.ToString("yyyy-MM-dd") }
-            };
-            SaveOptions();
+            if (string.IsNullOrWhiteSpace(value)) return false;
+            value = value.Trim();
+            if (list.Any(v => string.Equals(v, value, StringComparison.OrdinalIgnoreCase))) return false;
+            list.Add(value);
+            return SaveOptions();
         }
 
-        public void SaveOptions()
-        {
-            var json = JsonSerializer.Serialize(Options, new JsonSerializerOptions { WriteIndented = true });
-            File.WriteAllText(FilePath, json);
-        }
-        public void AddTestDate(string newDate)
-        {
-            if (!string.IsNullOrWhiteSpace(newDate) && !Options.TestDates.Contains(newDate))
-            {
-                Options.TestDates.Add(newDate);
-                SaveOptions();
-            }
-        }
+        private bool RemoveOption(ObservableCollection<string> list, string value) => list.Remove(value) && SaveOptions();
 
-        /// <summary>
-        /// מוחק תאריך בדיקה מרשימת האפשרויות
-        /// </summary>
-        public void DeleteTestDate(string dateToDelete)
-        {
-            if (Options.TestDates.Remove(dateToDelete))
-            {
-                SaveOptions();
-            }
-        }
-
-        #region Methods for Modifying Options
-
-        // --- Aircraft Types ---
-        public void AddAircraftType(string type)
-        {
-            if (!string.IsNullOrWhiteSpace(type) && !Options.AircraftTypes.Contains(type))
-            {
-                Options.AircraftTypes.Add(type);
-                SaveOptions();
-            }
-        }
-        public void DeleteAircraftType(string type)
-        {
-            if (Options.AircraftTypes.Remove(type))
-            {
-                SaveOptions();
-            }
-        }
-
-        // --- Tail Numbers ---
-        public void AddTailNumber(string tailNumber)
-        {
-            if (!string.IsNullOrWhiteSpace(tailNumber) && !Options.TailNumbers.Contains(tailNumber))
-            {
-                Options.TailNumbers.Add(tailNumber);
-                SaveOptions();
-            }
-        }
-        public void DeleteTailNumber(string tailNumber)
-        {
-            if (Options.TailNumbers.Remove(tailNumber))
-            {
-                SaveOptions();
-            }
-        }
-
-        // --- Aircraft Sides ---
-        public void AddAircraftSide(string side)
-        {
-            if (!string.IsNullOrWhiteSpace(side) && !Options.AircraftSides.Contains(side))
-            {
-                Options.AircraftSides.Add(side);
-                SaveOptions();
-            }
-        }
-        public void DeleteAircraftSide(string side)
-        {
-            if (Options.AircraftSides.Remove(side))
-            {
-                SaveOptions();
-            }
-        }
-
-        // --- Reasons ---
-        public void AddReason(string reason)
-        {
-            if (!string.IsNullOrWhiteSpace(reason) && !Options.Reasons.Contains(reason))
-            {
-                Options.Reasons.Add(reason);
-                SaveOptions();
-            }
-        }
-        public void DeleteReason(string reason)
-        {
-            if (Options.Reasons.Remove(reason))
-            {
-                SaveOptions();
-            }
-        }
-
-        #endregion
+        public void AddTestDate(string newDate) => AddOption(Options.TestDates, newDate);
+        public void DeleteTestDate(string dateToDelete) => RemoveOption(Options.TestDates, dateToDelete);
+        public void AddAircraftType(string type) => AddOption(Options.AircraftTypes, type);
+        public void DeleteAircraftType(string type) => RemoveOption(Options.AircraftTypes, type);
+        public void AddTailNumber(string tailNumber) => AddOption(Options.TailNumbers, tailNumber);
+        public void DeleteTailNumber(string tailNumber) => RemoveOption(Options.TailNumbers, tailNumber);
+        public void AddAircraftSide(string side) => AddOption(Options.AircraftSides, side);
+        public void DeleteAircraftSide(string side) => RemoveOption(Options.AircraftSides, side);
+        public void AddReason(string reason) => AddOption(Options.Reasons, reason);
+        public void DeleteReason(string reason) => RemoveOption(Options.Reasons, reason);
     }
 }

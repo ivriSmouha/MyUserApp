@@ -9,8 +9,8 @@ Product decisions taken while fixing are listed at the end.
 
 | ID | Issue | Status | Commit | Notes |
 |---|---|---|---|---|
-| C2 | Delete image deletes the user's original file | fixed | C2 | Always removed from the report; only files inside the app's `ReportImages` go to the Recycle Bin; any other file stays, with the note "Removed from the report; original file left in place: <path>" in the editor's status line (no extra box). Tests: `DeleteImageTests`. |
-| R3-C1 | A crash or full disk during save can make the database unreadable | pending | | |
+| C2 | Delete image deletes the user's original file | fixed | C2, 7c4c4c3 | Always removed from the report; only files inside the app's `ReportImages` go to the Recycle Bin; any other file stays, with the note "Removed from the report; original file left in place: <path>" in the editor's status line (no extra box). Tests: `DeleteImageTests`. |
+| R3-C1 | A crash or full disk during save can make the database unreadable | fixed | (this) | One writer for users, reports and options (`Services/JsonStore.cs`): temp file in the same folder, flushed to disk, swapped in with `File.Replace` keeping `.bak`; a dated copy per day in `backup\` (14 kept); refused with a message when the disk has no room; retried when the file is locked for a moment. Loading moved out of the static constructors. Tests: `DataFileTests` (no real kill/power-cut test in the suite: a half-written temp file next to the data file is simulated). |
 | R4-H1 | "No, don't save" keeps moved and resized circles | pending | | |
 | H3 | "No, don't save" doesn't discard (brightness, added images) | pending | | |
 | H6 | Undo clears the "unsaved changes" flag | pending | | |
@@ -23,7 +23,7 @@ Product decisions taken while fixing are listed at the end.
 | R4-M4 | Long detection: no progress, no cancel, blocks every picture, result can be lost | pending | | |
 | R2-H1 | `ProjectName` used as a folder name unchecked (`..`) | pending | | |
 | R2-H2 | Reports share one export folder | pending | | |
-| H5 | A corrupt or empty data file crashes the app; options silently reset | pending | | |
+| H5 | A corrupt or empty data file crashes the app; options silently reset | partly | (this) | Never crashes on a damaged, empty, wrong-shape, locked or read-only file: the backup is loaded, the damaged file is kept as `*.corrupt-<time>`, the user is told; options are never reset over a damaged file; a failed save shows a message and keeps the data in memory. Users are checked (nameless entries dropped, [Deleted User] never admin, always one real admin). Rest: start-up retry is a restart (the services are lazy and re-loadable). |
 | H8 | Plain-text passwords, built-in default accounts | pending | | |
 | R2-H3 | Any assignee can rewrite Inspector/Verifier | pending | | |
 
@@ -58,9 +58,9 @@ Product decisions taken while fixing are listed at the end.
 | M10 | Closing with unsaved changes asks twice | Still present | pending | | |
 | M3 | UI selection state saved and changes export colours | Still present | pending | | |
 | M17 | Vulnerable / unused NuGet packages | Worse | pending | | |
-| R2-M5 | Partially valid JSON loads and crashes later | Still present | pending | | |
+| R2-M5 | Partially valid JSON loads and crashes later | Still present | fixed | (this) | `ReportService.Normalize`: null records, lists and dictionaries repaired, missing names rebuilt, repairs listed to the user. Users checked in `UserService.Reload`. |
 | M16 | Concurrent use or locked files: last writer wins | Still present | pending | | |
-| R2-M6 | Two reports with the same ReportId | Still present | pending | | |
+| R2-M6 | Two reports with the same ReportId | Still present | fixed | (this) | Duplicate ReportIds get new IDs at load (user told); `UpdateReport` finds the report by reference first; `AddReport` never adds a second report with the same ID. |
 | M7 | Editor rewrites the project name in another format | Still present | pending | | |
 | R2-M7 | EXIF orientation ignored | Still present | pending | | |
 | R2-M8 | Large photos: memory and UI-thread cost | Worse | pending | | |
