@@ -1,4 +1,6 @@
-﻿namespace MyUserApp.Models
+﻿using System.Text.Json;
+
+namespace MyUserApp.Models
 {
     /// <summary>
     /// Represents the complete data model for a single inspection report.
@@ -77,6 +79,31 @@
         /// A dictionary that maps an image file path to its brightness/contrast adjustments.
         /// </summary>
         public Dictionary<string, ImageAdjustmentModel> AdjustmentsByImage { get; set; } = new Dictionary<string, ImageAdjustmentModel>();
+
+        /// <summary>A deep copy (lists, dictionaries, circles and adjustments are new objects).</summary>
+        public InspectionReportModel Clone() =>
+            JsonSerializer.Deserialize<InspectionReportModel>(JsonSerializer.Serialize(this));
+
+        /// <summary>Makes this object a deep copy of <paramref name="other"/> (keeps the reference other code holds).</summary>
+        public void CopyFrom(InspectionReportModel other)
+        {
+            var c = other.Clone();
+            ReportId = c.ReportId;
+            ProjectName = c.ProjectName;
+            CreationDate = c.CreationDate;
+            LastModifiedDate = c.LastModifiedDate;
+            AircraftType = c.AircraftType;
+            TailNumber = c.TailNumber;
+            AircraftSide = c.AircraftSide;
+            Reason = c.Reason;
+            TestDate = c.TestDate;
+            InspectorName = c.InspectorName;
+            VerifierName = c.VerifierName;
+            ImagePaths = c.ImagePaths;
+            ImageStatuses = c.ImageStatuses;
+            AnnotationsByImage = c.AnnotationsByImage;
+            AdjustmentsByImage = c.AdjustmentsByImage;
+        }
 
         /// <summary>The one format of a report's display name (Report Entry and the editor both use it, M7).</summary>
         public static string BuildProjectName(string aircraftType, string tailNumber, string aircraftSide) =>

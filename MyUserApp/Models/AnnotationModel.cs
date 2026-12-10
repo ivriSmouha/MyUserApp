@@ -1,4 +1,5 @@
 ﻿using MyUserApp.ViewModels; // Inherited for property change notifications.
+using System.Text.Json.Serialization;
 
 namespace MyUserApp.Models
 {
@@ -38,8 +39,9 @@ namespace MyUserApp.Models
 
         /// <summary>
         /// Gets or sets a value indicating if the annotation is currently selected in the UI.
-        /// When set, it notifies the UI to update its appearance.
+        /// When set, it notifies the UI to update its appearance. Screen state only: not saved (M3).
         /// </summary>
+        [JsonIgnore]
         public bool IsSelected
         {
             get => _isSelected;
@@ -48,6 +50,18 @@ namespace MyUserApp.Models
                 _isSelected = value;
                 OnPropertyChanged(); // Triggers the PropertyChanged event for UI updates.
             }
+        }
+
+        /// <summary>
+        /// A copy with the same Id (so undo and selection still match); never selected. The editor works on copies
+        /// and hands copies back to the report only on Save (R4-H1).
+        /// </summary>
+        public AnnotationModel Clone()
+        {
+            var c = (AnnotationModel)MemberwiseClone();
+            c.ClearPropertyChangedHandlers();
+            c._isSelected = false;
+            return c;
         }
     }
 }

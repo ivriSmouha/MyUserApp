@@ -1,6 +1,4 @@
-﻿using MyUserApp.Models;
-using MyUserApp.Services;
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Runtime.CompilerServices;
 
 namespace MyUserApp.ViewModels
@@ -28,15 +26,7 @@ namespace MyUserApp.ViewModels
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
         }
 
-        /// <summary>
-        /// Authenticates a user against the central UserService.
-        /// </summary>
-        /// <param name="username">The username to check.</param>
-        /// <param name="password">The password to check.</param>
-        /// <returns>A UserModel if credentials are valid, otherwise null.</returns>
-        private UserModel AuthenticateUser(string username, string password)
-        {
-            return UserService.Instance.Users.FirstOrDefault(u => u.Username == username && u.Password == password);
-        }
+        /// <summary>For copies made with MemberwiseClone: the copy must not notify the original's listeners.</summary>
+        protected void ClearPropertyChangedHandlers() => PropertyChanged = null;
     }  
 }

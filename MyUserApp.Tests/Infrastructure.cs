@@ -26,7 +26,11 @@ namespace MyUserApp.Tests
         internal static void Init()
         {
             string root = Path.Combine(AppContext.BaseDirectory, "testdata");
-            if (Directory.Exists(root)) Directory.Delete(root, true);
+            if (Directory.Exists(root))
+            {
+                foreach (var f in Directory.GetFiles(root, "*", SearchOption.AllDirectories)) File.SetAttributes(f, FileAttributes.Normal);
+                Directory.Delete(root, true);
+            }
             DataDir = Path.Combine(root, "cwd");
             ScratchDir = Path.Combine(root, "scratch");
             Directory.CreateDirectory(DataDir);

@@ -41,6 +41,8 @@ namespace MyUserApp.Tests
                 await Task.Delay(300);
                 Seams.NextBoxResults.Enqueue(System.Windows.MessageBoxResult.Yes);
                 await Priv.CallAsync(vm, "DeleteSelectedImageAsync");
+                Assert.Empty(bin);                                   // the copy goes when the report is saved (R2-M3)
+                Assert.True(await vm.SaveAsync());
                 Assert.True(File.Exists(userPhoto), "the user's original was deleted");
                 Assert.Contains(copy, bin);
                 Assert.DoesNotContain(vm.ImageThumbnails, t => t.FilePath == copy);

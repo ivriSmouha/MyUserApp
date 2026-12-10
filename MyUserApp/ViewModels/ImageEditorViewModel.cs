@@ -27,7 +27,14 @@ namespace MyUserApp.ViewModels
     {
         #region Private Fields
         // Core data and state
-        private readonly InspectionReportModel _report;
+        // The editor never changes the report object other screens hold: it works on a deep copy (_report) and copies
+        // it back only on Save. "Unsaved changes" means "differs from what was last saved" (R4-H1, H3, H6).
+        private readonly InspectionReportModel _saved;      // the report as last saved (the object ReportService holds)
+        private InspectionReportModel _report;              // the working copy this editor changes
+        private string _savedFingerprint;                   // Fingerprint(BuildSnapshot()) at the last save
+        private readonly List<string> _pendingFileRemovals = new List<string>();   // app copies to recycle on Save
+        private readonly List<string> _copiedThisSession = new List<string>();     // Add Images copies not saved yet
+        private bool _isSaving;
         private readonly AuthorType _currentUserRole;
         private SKBitmap _currentBitmap;
 
@@ -38,20 +45,9 @@ namespace MyUserApp.ViewModels
         private readonly Stack<IUndoableCommand> _undoStack = new Stack<IUndoableCommand>();
         private readonly Stack<IUndoableCommand> _redoStack = new Stack<IUndoableCommand>();
 
-        // In-memory collections for the current editing session
+        // In-memory collections for the current editing session (copies, see above)
         private readonly Dictionary<string, ObservableCollection<AnnotationModel>> _sessionAnnotations = new Dictionary<string, ObservableCollection<AnnotationModel>>();
         private readonly Dictionary<string, ImageAdjustmentModel> _sessionAdjustments = new Dictionary<string, ImageAdjustmentModel>();
-
-
-        private string _origAircraftType;
-        private string _origTailNumber;
-        private string _origAircraftSide;
-        private string _origReason;
-        private string _origTestDate;
-        private string _origInspectorName;
-        private string _origVerifierName;
-        private string _origProjectName;
-        private Dictionary<string, List<AnnotationModel>> _origAnnotationsByImage;
 
         // User interaction state
         private enum InteractionMode { None, Drawing, Panning, Moving, Resizing }
@@ -241,7 +237,7 @@ namespace MyUserApp.ViewModels
         /// </summary>
         private void UpdateProjectNameAndSetDirty()
         {
-            _report.ProjectName = $"{_report.AircraftType} - {_report.TailNumber} ({_report.AircraftSide})";
+            _report.ProjectName = InspectionReportModel.BuildProjectName(_report.AircraftType, _report.TailNumber, _report.AircraftSide);   // M7
             OnPropertyChanged(nameof(ProjectName));
             SetDirty();
         }
@@ -426,60 +422,15 @@ namespace MyUserApp.ViewModels
         /// </summary>
         public ImageEditorViewModel(InspectionReportModel report, UserModel user, AuthorType role)
         {
-            _report = report ?? throw new ArgumentNullException(nameof(report));
+            _saved = report ?? throw new ArgumentNullException(nameof(report));
             _currentUserRole = role;
             ActiveRole = role;
 
             IsDualRoleUser = !string.IsNullOrEmpty(report.InspectorName) &&
-                             report.InspectorName == user.Username &&
-                             report.VerifierName == user.Username;
+                             UserService.SameName(report.InspectorName, user.Username) &&
+                             UserService.SameName(report.VerifierName, user.Username);
 
-            // מייצר אובייקט עם כפתור לכל תמונה שכבר קיימת בפרויקט ומטעין סטטוס אם קיים
-            foreach (var path in report.ImagePaths)
-            {
-                var item = new ImageItemModel(path, SetDirty);
-
-                // בדיקה: האם יש סטטוס שמור לתמונה הזו במודל של הדוח?
-                if (report.ImageStatuses != null && report.ImageStatuses.ContainsKey(path))
-                {
-                    item.Status = report.ImageStatuses[path];
-                }
-
-                ImageThumbnails.Add(item);
-            }
-
-            if (report.AnnotationsByImage != null)
-            {
-                foreach (var entry in report.AnnotationsByImage)
-                {
-                    _sessionAnnotations[entry.Key] = new ObservableCollection<AnnotationModel>(entry.Value);
-                }
-            }
-            if (report.AdjustmentsByImage != null)
-            {
-                _sessionAdjustments = new Dictionary<string, ImageAdjustmentModel>(report.AdjustmentsByImage);
-            }
-            // שמירת המצב ההתחלתי לשחזור במקרה של לחיצה על "לא"
-            _origAircraftType = _report.AircraftType;
-            _origTailNumber = _report.TailNumber;
-            _origAircraftSide = _report.AircraftSide;
-            _origReason = _report.Reason;
-            _origTestDate = _report.TestDate;
-            _origInspectorName = _report.InspectorName;
-            _origVerifierName = _report.VerifierName;
-            _origProjectName = _report.ProjectName;
-
-            _origAnnotationsByImage = _sessionAnnotations.ToDictionary(
-                entry => entry.Key,
-                entry => entry.Value.Select(a => new AnnotationModel
-                {
-                    Author = a.Author,
-                    CenterX = a.CenterX,
-                    CenterY = a.CenterY,
-                    Radius = a.Radius,
-                    IsSelected = a.IsSelected
-                }).ToList()
-            );
+            LoadSessionFrom(_saved);
             var options = OptionsService.Instance.Options;
             AircraftTypes = new ObservableCollection<string>(options.AircraftTypes);
             TailNumbers = new ObservableCollection<string>(options.TailNumbers);
@@ -524,7 +475,69 @@ namespace MyUserApp.ViewModels
             {
                 await LoadImageForEditingAsync();
             }
-            IsDirty = false;
+            RefreshDirty();
+        }
+
+        /// <summary>
+        /// (Re)builds the editor's working copy from a saved report: thumbnails with their status, copies of the circles
+        /// and adjustments. Nothing the editor changes afterwards touches <paramref name="saved"/>.
+        /// </summary>
+        private void LoadSessionFrom(InspectionReportModel saved)
+        {
+            _report = saved.Clone();
+            _sessionAnnotations.Clear();
+            _sessionAdjustments.Clear();
+            ImageThumbnails.Clear();
+            foreach (var path in _report.ImagePaths)
+            {
+                var item = new ImageItemModel(path, SetDirty);
+                if (_report.ImageStatuses.TryGetValue(path, out var status) && status != null) item.Status = status;
+                ImageThumbnails.Add(item);
+            }
+            foreach (var entry in _report.AnnotationsByImage)
+                _sessionAnnotations[entry.Key] = new ObservableCollection<AnnotationModel>(entry.Value);
+            foreach (var entry in _report.AdjustmentsByImage)
+                _sessionAdjustments[entry.Key] = entry.Value;
+            _savedFingerprint = Fingerprint(BuildSnapshot());
+        }
+
+        /// <summary>
+        /// The report as it would be saved now: metadata and image list of the working copy, the circles, statuses and
+        /// adjustments of the session. All new objects, so it can be written on another thread or kept as the saved state.
+        /// Empty circle lists and neutral adjustments are left out (they mean the same as none).
+        /// </summary>
+        private InspectionReportModel BuildSnapshot()
+        {
+            var s = _report.Clone();
+            s.AnnotationsByImage = new Dictionary<string, List<AnnotationModel>>();
+            s.AdjustmentsByImage = new Dictionary<string, ImageAdjustmentModel>();
+            s.ImageStatuses = new Dictionary<string, string>();
+            foreach (var path in s.ImagePaths)
+            {
+                if (_sessionAnnotations.TryGetValue(path, out var list) && list.Count > 0)
+                    s.AnnotationsByImage[path] = list.Select(a => a.Clone()).ToList();
+                if (_sessionAdjustments.TryGetValue(path, out var adj) && adj != null && !adj.IsNeutral)
+                    s.AdjustmentsByImage[path] = adj.Clone();
+            }
+            foreach (var thumb in ImageThumbnails)
+                s.ImageStatuses[thumb.FilePath] = thumb.Status;
+            return s;
+        }
+
+        /// <summary>What "unsaved changes" compares: the saved content, without the save time.</summary>
+        private static string Fingerprint(InspectionReportModel snapshot)
+        {
+            var keep = snapshot.LastModifiedDate;
+            snapshot.LastModifiedDate = default;
+            string json = System.Text.Json.JsonSerializer.Serialize(snapshot);
+            snapshot.LastModifiedDate = keep;
+            return json;
+        }
+
+        /// <summary>Recomputes <see cref="IsDirty"/>: true exactly when the editor's content differs from the last save.</summary>
+        private void RefreshDirty()
+        {
+            IsDirty = Fingerprint(BuildSnapshot()) != _savedFingerprint;
         }
 
         /// <summary>
@@ -608,39 +621,59 @@ namespace MyUserApp.ViewModels
         /// </summary>
 
         
-        public async Task SaveAndExportFullReportAsync()
+        public async Task SaveAndExportFullReportAsync() => await SaveAsync();
+
+        /// <summary>
+        /// Saves the editor's content into the report (one deep copy, so later edits don't leak into it) and exports
+        /// the pictures. Returns false when the report could not be written (the user has been told; nothing is lost
+        /// and the editor stays "unsaved").
+        /// </summary>
+        public async Task<bool> SaveAsync()
         {
-            
-            _report.AnnotationsByImage.Clear();
-            foreach (var entry in _sessionAnnotations)
+            if (_isSaving) return false;          // a second Save click while one runs
+            _isSaving = true;
+            try
             {
-                if (_report.ImagePaths.Contains(entry.Key))
+                var snapshot = BuildSnapshot();
+                snapshot.LastModifiedDate = DateTime.Now;
+                var before = _saved.Clone();
+                _saved.CopyFrom(snapshot);
+                if (!ReportService.Instance.UpdateReport(_saved))
                 {
-                    _report.AnnotationsByImage[entry.Key] = entry.Value.ToList();
+                    _saved.CopyFrom(before);      // the report other screens see stays what is on disk
+                    return false;
                 }
-            }
+                _savedFingerprint = Fingerprint(snapshot);
+                RefreshDirty();
 
-            
-            _report.ImageStatuses.Clear();
-            foreach (var thumb in ImageThumbnails)
+                // images removed from the report: their app copies go to the Recycle Bin now that the report is saved
+                foreach (var removed in _pendingFileRemovals.ToList())
+                {
+                    if (snapshot.ImagePaths.Contains(removed)) continue;   // added back
+                    string note = RemoveImageFile(removed);
+                    if (note != null) StatusNotice = note;
+                }
+                _pendingFileRemovals.Clear();
+                _copiedThisSession.Clear();
+
+                await ExportReportAsync(snapshot);
+                return true;
+            }
+            finally
             {
-                // אנחנו מוודאים שהנתיב קיים במילון ומעדכנים את הסטטוס שנבחר ב-UI
-                _report.ImageStatuses[thumb.FilePath] = thumb.Status;
+                _isSaving = false;
             }
-            
+        }
 
-            
-            _report.AdjustmentsByImage = new Dictionary<string, ImageAdjustmentModel>(_sessionAdjustments);
-            _report.LastModifiedDate = DateTime.Now;
-
-            // 3. שמירה סופית של המודל המעודכן דרך הסרוויס
-            ReportService.Instance.UpdateReport(_report);
-
+        /// <summary>Exports every picture of a saved snapshot (its own copies, so edits during the export can't break it).</summary>
+        private async Task ExportReportAsync(InspectionReportModel _report)
+        {
+            var _sessionAnnotations = _report.AnnotationsByImage.ToDictionary(e => e.Key, e => new ObservableCollection<AnnotationModel>(e.Value));
+            var _sessionAdjustments = _report.AdjustmentsByImage;
             // בדיקה אם יש תמונות לייצוא
             if (!_report.ImagePaths.Any())
             {
                 MessageBox.Show("Report data saved. No images to export.", "Save Complete");
-                IsDirty = false;
                 return;
             }
 
@@ -661,7 +694,7 @@ namespace MyUserApp.ViewModels
 
             // ייצוא התמונות עם הציורים (Annotations) וההתאמות (Adjustments)
             // DICOM pictures are also saved as .dcm with every circle in the annotation layer (0033,1070)
-            var circlesSnapshot = SnapshotAnnotations(_report.ImagePaths);
+            var circlesSnapshot = _report.ImagePaths.ToDictionary(p => p, p => _sessionAnnotations.TryGetValue(p, out var l) ? l.ToList() : new List<AnnotationModel>());
             var dicomProblems = new List<string>();
             await Task.Run(() =>
             {
@@ -770,7 +803,6 @@ namespace MyUserApp.ViewModels
             }
             MessageBox.Show($"? תרצה לשמור את כל {_report.ImagePaths.Count} תמונות בפרויקט ");
            // MessageBox.Show($"Report saved and all {_report.ImagePaths.Count} images exported to:\n{outputDirectory}", "Export Complete");
-            IsDirty = false;
         }
 
         // מילון המיקומים )
@@ -1018,83 +1050,49 @@ namespace MyUserApp.ViewModels
         }
 
         /// <summary>
-        /// Handles the logic for finishing the editing session, prompting to save if needed.
+        /// "No, don't save": the editor goes back to exactly what was last saved (positions, sizes, adjustments, added and
+        /// removed images, metadata). Copies made by Add Images that were never saved go to the Recycle Bin.
         /// </summary>
         private void RevertUnsavedChanges()
         {
-            _report.AircraftType = _origAircraftType;
-            _report.TailNumber = _origTailNumber;
-            _report.AircraftSide = _origAircraftSide;
-            _report.Reason = _origReason;
-            _report.TestDate = _origTestDate;
-            _report.InspectorName = _origInspectorName;
-            _report.VerifierName = _origVerifierName;
-            _report.ProjectName = _origProjectName;
-
-            _sessionAnnotations.Clear();
-            if (_origAnnotationsByImage != null)
-            {
-                foreach (var entry in _origAnnotationsByImage)
-                {
-                    _sessionAnnotations[entry.Key] = new ObservableCollection<AnnotationModel>(
-                        entry.Value.Select(a => new AnnotationModel
-                        {
-                            Author = a.Author,
-                            CenterX = a.CenterX,
-                            CenterY = a.CenterY,
-                            Radius = a.Radius,
-                            IsSelected = a.IsSelected
-                        })
-                    );
-                }
-            }
-
-            if (SelectedImage != null && _sessionAnnotations.TryGetValue(SelectedImage.FilePath, out var current))
-            {
-                CurrentAnnotations = current;
-                OnPropertyChanged(nameof(CurrentAnnotations));
-                InvalidateCanvas();
-            }
+            foreach (var copy in _copiedThisSession.Where(c => !_saved.ImagePaths.Contains(c)).ToList())
+                RemoveImageFile(copy);
+            _copiedThisSession.Clear();
+            _pendingFileRemovals.Clear();
+            string selected = SelectedImage?.FilePath;
+            _selectedImage = null;
+            LoadSessionFrom(_saved);
+            ClearHistory();
+            OnPropertyChanged(nameof(ProjectName));
+            OnPropertyChanged(nameof(ReportAircraftType)); OnPropertyChanged(nameof(ReportTailNumber)); OnPropertyChanged(nameof(ReportAircraftSide));
+            OnPropertyChanged(nameof(ReportReason)); OnPropertyChanged(nameof(ReportTestDate));
+            OnPropertyChanged(nameof(ReportInspectorName)); OnPropertyChanged(nameof(ReportVerifierName));
+            SelectedImage = ImageThumbnails.FirstOrDefault(t => t.FilePath == selected) ?? ImageThumbnails.FirstOrDefault();
+            if (SelectedImage == null) { CurrentAnnotations = new ObservableCollection<AnnotationModel>(); OnPropertyChanged(nameof(CurrentAnnotations)); }
+            RefreshDirty();
         }
+
+        private const string UnsavedPrompt = "? עשית שינויים תרצה לשמור מצב נוכחי\nYou have unsaved changes. Save them?";
 
         /// <summary>
         /// Handles the logic for finishing the editing session, prompting to save if needed.
         /// </summary>
         private async Task HandleFinishEditingAsync()
         {
-            if (IsDirty)
-            {
-                var result = MessageBox.Show("? עשית שינויים תרצה לשמור מצב נוכחי", "Unsaved Changes", MessageBoxButton.YesNoCancel, MessageBoxImage.Warning);
-                if (result == MessageBoxResult.Yes)
-                {
-                    await SaveAndExportFullReportAsync();
-                    OnFinished?.Invoke();
-                }
-                else if (result == MessageBoxResult.No)
-                {
-                    RevertUnsavedChanges();
-                    OnFinished?.Invoke();
-                }
-            }
-            else
-            {
-                OnFinished?.Invoke();
-            }
+            if (await CanCloseAsync()) OnFinished?.Invoke();
         }
 
         /// <summary>
-        /// Checks if the view can be closed, prompting to save if there are changes.
+        /// Checks if the view can be closed, prompting to save if there are changes. "No" discards them; a failed save
+        /// keeps the editor open.
         /// </summary>
         public async Task<bool> CanCloseAsync()
         {
             if (!IsDirty) return true;
 
-            var result = MessageBox.Show("? עשית שינויים תרצה לשמור מצב נוכחי", "Unsaved Changes", MessageBoxButton.YesNoCancel, MessageBoxImage.Warning);
+            var result = MessageBox.Show(UnsavedPrompt, "Unsaved Changes", MessageBoxButton.YesNoCancel, MessageBoxImage.Warning);
             if (result == MessageBoxResult.Yes)
-            {
-                await SaveAndExportFullReportAsync();
-                return true;
-            }
+                return await SaveAsync();
             if (result == MessageBoxResult.No)
             {
                 RevertUnsavedChanges();
@@ -1102,10 +1100,6 @@ namespace MyUserApp.ViewModels
             }
             return false;
         }
-
-        /// <summary>
-        /// Checks if the view can be closed, prompting to save if there are changes.
-        /// </summary>
 
         #endregion
 
@@ -1350,13 +1344,8 @@ namespace MyUserApp.ViewModels
             }
         }
 
-        /// <summary>
-        /// Sets the IsDirty flag to true.
-        /// </summary>
-        private void SetDirty()
-        {
-            IsDirty = true;
-        }
+        /// <summary>Called after every change: "unsaved changes" is recomputed by comparing with the last save.</summary>
+        private void SetDirty() => RefreshDirty();
 
         /// <summary>
         /// Creates an SKColorFilter to apply brightness and contrast adjustments.
@@ -1387,12 +1376,6 @@ namespace MyUserApp.ViewModels
         private static readonly string ReportImagesRoot =
     Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ReportImages");
 
-        private static bool IsInsideFolder(string path, string folder)
-        {
-            string full = Path.GetFullPath(path);
-            string root = Path.GetFullPath(folder).TrimEnd('\\') + "\\";
-            return full.StartsWith(root, StringComparison.OrdinalIgnoreCase);
-        }
 
         /// <summary>
         /// Deletes the file of an image removed from the report, if it is the app's own copy (inside ReportImages):
@@ -1401,10 +1384,7 @@ namespace MyUserApp.ViewModels
         internal static string RemoveImageFile(string path)
         {
             if (string.IsNullOrEmpty(path)) return null;
-            bool ours;
-            try { ours = IsInsideFolder(path, ReportImagesRoot); }
-            catch (Exception) { ours = false; }     // a malformed path is never the app's copy
-            if (!ours)
+            if (!AppPaths.IsInside(path, ReportImagesRoot))     // a malformed path is never the app's copy
                 return File.Exists(path) ? $"Removed from the report; original file left in place: {path}" : null;
             string problem = RecycleBin.Send(path);
             return problem == null ? null : $"Removed from the report; the file could not be moved to the Recycle Bin ({problem}): {path}";
@@ -1414,7 +1394,7 @@ namespace MyUserApp.ViewModels
         {
             string? existing = _report.ImagePaths
                 .Select(Path.GetDirectoryName)
-                .FirstOrDefault(d => d != null && IsInsideFolder(d, ReportImagesRoot));
+                .FirstOrDefault(d => d != null && AppPaths.IsInside(d, ReportImagesRoot));
             string folder = existing ?? Path.Combine(ReportImagesRoot, _report.ReportId.ToString());
             Directory.CreateDirectory(folder);
             return folder;
@@ -1467,7 +1447,13 @@ namespace MyUserApp.ViewModels
                     string destination = Path.Combine(folder, Path.GetFileName(source));
                     try
                     {
-                        File.Copy(source, destination, overwrite: false);
+                        if (_pendingFileRemovals.Remove(destination))
+                            File.Copy(source, destination, overwrite: true);   // removed earlier in this session, now added again
+                        else
+                        {
+                            File.Copy(source, destination, overwrite: false);
+                            _copiedThisSession.Add(destination);
+                        }
                         newItems.Add(new ImageItemModel(destination, SetDirty));
                     }
                     catch (Exception ex)
@@ -1534,38 +1520,26 @@ namespace MyUserApp.ViewModels
                                          "Confirm Deletion", MessageBoxButton.YesNo, MessageBoxImage.Warning);
             if (result != MessageBoxResult.Yes) return;
 
-            DeleteExistingExportFolder();
-            SetDirty();
-
-            
             var itemToRemove = ImageThumbnails.FirstOrDefault(x => x.FilePath == imageToDelete);
-
-           
-            int deletedImageIndex = -1;
-            if (itemToRemove != null)
-            {
-                deletedImageIndex = ImageThumbnails.IndexOf(itemToRemove);
-            }
-            string nextSelection = (ImageThumbnails.Count > 1)
+            int deletedImageIndex = itemToRemove != null ? ImageThumbnails.IndexOf(itemToRemove) : -1;
+            string nextSelection = (ImageThumbnails.Count > 1 && deletedImageIndex >= 0)
                 ? (deletedImageIndex == 0 ? ImageThumbnails[1].FilePath : ImageThumbnails[deletedImageIndex - 1].FilePath)
                 : null;
 
             SelectedImage = null;
-            await Task.Delay(100);
+            await Task.Yield();
             _report.ImagePaths.Remove(imageToDelete);
             _sessionAnnotations.Remove(imageToDelete);
             _sessionAdjustments.Remove(imageToDelete);
-            if (itemToRemove != null)
-            {
-                ImageThumbnails.Remove(itemToRemove);
-            }
+            if (itemToRemove != null) ImageThumbnails.Remove(itemToRemove);
 
-            // C2: the image always leaves the report; only the app's own copy (inside ReportImages) is deleted,
-            // and it goes to the Recycle Bin. A file anywhere else is the user's: it stays where it is.
-            StatusNotice = RemoveImageFile(imageToDelete);
+            // C2: the image always leaves the report. Its file is deleted only if it is the app's own copy (inside
+            // ReportImages), to the Recycle Bin, and only when the report is saved (R2-M3: Delete no longer saves the
+            // other pending edits; "No, don't save" brings the image back). A file anywhere else stays where it is.
+            if (AppPaths.IsInside(imageToDelete, ReportImagesRoot)) _pendingFileRemovals.Add(imageToDelete);
+            else StatusNotice = RemoveImageFile(imageToDelete);
+            SetDirty();
 
-            await SaveAndExportFullReportAsync();
-            
             SelectedImage = ImageThumbnails.FirstOrDefault(x => x.FilePath == nextSelection);
         }
 
@@ -1645,9 +1619,8 @@ namespace MyUserApp.ViewModels
         /// </summary>
         private void Rotate(float angle)
         {
-            _rotationDegrees = (_rotationDegrees + angle) % 360;
+            _rotationDegrees = (_rotationDegrees + angle) % 360;   // a view setting, not saved (L3): not an unsaved change
             InvalidateCanvas();
-            SetDirty();
         }
 
         /// <summary>
@@ -1741,7 +1714,7 @@ namespace MyUserApp.ViewModels
             _redoStack.Push(command);
             InvalidateCanvas();
             UpdateCommandStates();
-            IsDirty = _undoStack.Any();
+            RefreshDirty();       // H6: compared with the last save, not "is anything left to undo"
         }
 
         private void Redo(object _ = null)

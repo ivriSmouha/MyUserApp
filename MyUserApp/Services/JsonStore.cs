@@ -164,6 +164,7 @@ namespace MyUserApp.Services
                 string today = Path.Combine(AppPaths.Backups, $"{stem}-{DateTime.Now:yyyyMMdd}{ext}");
                 if (File.Exists(today)) return;
                 File.Copy(path, today);
+                File.SetAttributes(today, FileAttributes.Normal);    // a read-only data file must not make its backups read-only
                 var old = Directory.GetFiles(AppPaths.Backups, $"{stem}-????????{ext}")
                     .OrderByDescending(f => f, StringComparer.OrdinalIgnoreCase)
                     .Skip(BackupGenerations);
