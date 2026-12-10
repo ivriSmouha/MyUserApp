@@ -160,9 +160,12 @@ namespace MyUserApp.ViewModels
 
         /// <param name="user">The user who is creating the report.</param>
 
+        private readonly string _userName;
+
         public ReportEntryViewModel(UserModel user)
 
         {
+            _userName = user?.Username;
 
             // Initialize commands.
 
@@ -196,7 +199,7 @@ namespace MyUserApp.ViewModels
 
             Usernames = new ObservableCollection<string>(UserService.Instance.Users
 
-                .Where(u => !u.IsAdmin && u.Username != UserService.DeletedUserUsername).Select(u => u.Username));
+                .Where(u => u.IsActive && !u.IsAdmin && u.Username != UserService.DeletedUserUsername).Select(u => u.Username));     // G-8: not disabled accounts
 
             
 
@@ -457,6 +460,7 @@ namespace MyUserApp.ViewModels
 
             }
 
+            AuditLog.Write(_userName, "report created", newReport.ReportId, $"{newReport.ProjectName}: {newImagePaths.Count} picture(s)");    // G-5
             MessageBox.Show("Report submitted successfully!", "Success");
 
             OnReportSubmitted?.Invoke(newReport);

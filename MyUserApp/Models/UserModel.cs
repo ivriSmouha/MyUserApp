@@ -1,4 +1,4 @@
-using System.Text.Json.Serialization;
+﻿using System.Text.Json.Serialization;
 
 namespace MyUserApp.Models
 {
@@ -29,5 +29,11 @@ namespace MyUserApp.Models
         /// A flag indicating whether the user has administrative privileges.
         /// </summary>
         public bool IsAdmin { get; set; }
+
+        /// <summary>
+        /// G-8: "Delete user" disables the account instead of removing it, so past reports keep the real name. A disabled
+        /// user can't log in and is not offered for new assignments; the administrator can enable the account again.
+        /// </summary>
+        public bool IsActive { get; set; } = true;
     }
 }

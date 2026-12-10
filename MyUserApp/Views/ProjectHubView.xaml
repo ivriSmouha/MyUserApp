@@ -38,7 +38,7 @@
 
             <!-- Action buttons docked to the right. -->
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                <Button Style="{DynamicResource IconButtonToolBarStyle}" Command="{Binding SwitchThemeCommand}" ToolTip="Switch Theme">
+                <Button Style="{DynamicResource IconButtonToolBarStyle}" Command="{Binding SwitchThemeCommand}" ToolTip="Switch Theme" AutomationProperties.Name="Switch Theme">
                     <iconPacks:PackIconModern Kind="WeatherSun" />
                 </Button>
 
@@ -95,8 +95,12 @@
                 <TextBlock Grid.Row="2" Text="Aircraft Folders" FontWeight="Bold" Margin="0,10,0,5"/>
 
 
-                <TreeView Grid.Row="3" ItemsSource="{Binding GroupedProjects}" Background="Transparent" BorderThickness="0"
-              ScrollViewer.VerticalScrollBarVisibility="Auto">
+                <TreeView x:Name="ProjectsTree" Grid.Row="3" ItemsSource="{Binding GroupedProjects}" Background="Transparent" BorderThickness="0"
+              ScrollViewer.VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Reports by aircraft">
+                    <!-- R2-L10: Enter opens the selected report (the mouse double-click was the only way) -->
+                    <TreeView.InputBindings>
+                        <KeyBinding Key="Enter" Command="{Binding OpenProjectCommand}" CommandParameter="{Binding SelectedItem, ElementName=ProjectsTree}"/>
+                    </TreeView.InputBindings>
 
 
                     <TreeView.Resources>
@@ -195,7 +199,11 @@
                           SelectionMode="Single"
                           HeadersVisibility="Column"
                           GridLinesVisibility="None"
-                          CanUserReorderColumns="False">
+                          CanUserReorderColumns="False"
+                          AutomationProperties.Name="Reports">
+                    <DataGrid.InputBindings>
+                        <KeyBinding Key="Enter" Command="{Binding OpenProjectCommand}"/>
+                    </DataGrid.InputBindings>
 
 
                     <DataGrid.ColumnHeaderStyle>
@@ -264,8 +272,8 @@
                         <DataGridTextColumn Header="Project Name" Binding="{Binding ProjectName}" SortMemberPath="ProjectName" Width="2*" MinWidth="150"/>
                         <DataGridTextColumn Header="Inspector" Binding="{Binding InspectorName}" SortMemberPath="InspectorName" Width="1*" MinWidth="120"/>
                         <DataGridTextColumn Header="Verifier" Binding="{Binding VerifierName}" SortMemberPath="VerifierName" Width="1*" MinWidth="120"/>
-                        <DataGridTextColumn Header="Created" Binding="{Binding CreationDate, StringFormat='g'}" SortMemberPath="CreationDate" Width="1.1*" MinWidth="130"/>
-                        <DataGridTextColumn Header="Last Modified" Binding="{Binding LastModifiedDate, StringFormat='g'}" SortMemberPath="LastModifiedDate" Width="1.1*" MinWidth="130"/>
+                        <DataGridTextColumn Header="Created" Binding="{Binding CreationDate, StringFormat='yyyy-MM-dd HH:mm'}" SortMemberPath="CreationDate" Width="1.1*" MinWidth="130"/>
+                        <DataGridTextColumn Header="Last Modified" Binding="{Binding LastModifiedDate, StringFormat='yyyy-MM-dd HH:mm'}" SortMemberPath="LastModifiedDate" Width="1.1*" MinWidth="130"/>
 
 
                         <DataGridTemplateColumn Header="" Width="50">
@@ -274,7 +282,7 @@
                                     <Button
                 Command="{Binding DataContext.DeleteProjectCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}"
                 CommandParameter="{Binding}"
-                ToolTip="Delete Project"
+                ToolTip="Delete Project" AutomationProperties.Name="Delete Project"
                 Style="{DynamicResource IconButtonToolBarStyle}">
 
 

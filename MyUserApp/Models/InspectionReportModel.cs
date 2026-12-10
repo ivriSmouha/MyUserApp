@@ -86,6 +86,21 @@ namespace MyUserApp.Models
         /// </summary>
         public Dictionary<string, List<string>> AiNotesByImage { get; set; } = new Dictionary<string, List<string>>();
 
+        /// <summary>G-12: who last changed each picture's status, and when ("name · yyyy-MM-dd HH:mm UTC").</summary>
+        public Dictionary<string, string> StatusChangedBy { get; set; } = new Dictionary<string, string>();
+
+        /// <summary>G-6: a deleted report is kept (hidden) until the administrator restores it or deletes it permanently.</summary>
+        public bool IsDeleted { get; set; }
+        public string DeletedBy { get; set; }
+        public DateTime? DeletedAt { get; set; }
+
+        /// <summary>G-24: the app version that last saved the report, and the data layout version.</summary>
+        public string AppVersion { get; set; }
+        public int SchemaVersion { get; set; }
+
+        /// <summary>The current data layout: 2 = relative photo paths (R3-H1) and upright photos (R2-M7).</summary>
+        public const int CurrentSchema = 2;
+
         /// <summary>
         /// R2-M7: 1 when the circles are placed on photos turned upright by their EXIF orientation. Reports saved by
         /// earlier versions (0) have their circles moved to the upright photo once, when they are loaded.
@@ -115,6 +130,12 @@ namespace MyUserApp.Models
             ImageStatuses = c.ImageStatuses;
             AnnotationsByImage = c.AnnotationsByImage;
             AdjustmentsByImage = c.AdjustmentsByImage;
+            StatusChangedBy = c.StatusChangedBy;
+            IsDeleted = c.IsDeleted;
+            DeletedBy = c.DeletedBy;
+            DeletedAt = c.DeletedAt;
+            AppVersion = c.AppVersion;
+            SchemaVersion = c.SchemaVersion;
             PictureOrientation = c.PictureOrientation;
             AiNotesByImage = c.AiNotesByImage;
         }

@@ -96,6 +96,9 @@ namespace MyUserApp
                 MessageBox.Show(problem, "MyUserApp data folder", MessageBoxButton.OK, MessageBoxImage.Warning);
             else if (AppPaths.MigrateLegacyData() is string migrated)
                 MessageBox.Show(migrated, "MyUserApp data folder", MessageBoxButton.OK, MessageBoxImage.Information);
+            // R3-L4: a clock that is behind the saved data
+            if (ReportService.Instance.ClockWarning() is string clock)
+                MessageBox.Show(clock, "Date and time", MessageBoxButton.OK, MessageBoxImage.Warning);
             // R3-M2: say early when the disk is nearly full (DICOM pictures are 30 MB each, exports double that)
             if (DiskSpace.LowSpaceWarning(AppPaths.DataRoot) is string low)
                 MessageBox.Show(low, "Disk space", MessageBoxButton.OK, MessageBoxImage.Warning);

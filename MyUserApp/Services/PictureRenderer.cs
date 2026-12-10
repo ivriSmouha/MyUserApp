@@ -59,7 +59,11 @@ namespace MyUserApp.Services
                 if (codec != null)
                 {
                     origin = codec.EncodedOrigin;
-                    bmp = SKBitmap.Decode(codec);
+                    // R3-L3: colours converted from the photo's own profile (Adobe RGB, Display P3, ...) to sRGB, which is
+                    // what the screen and the exported JPEG assume
+                    var info = codec.Info.WithColorSpace(SKColorSpace.CreateSrgb());
+                    if (info.ColorType == SKColorType.Unknown || info.ColorType == SKColorType.Gray8) info = info.WithColorType(SKImageInfo.PlatformColorType);
+                    bmp = SKBitmap.Decode(codec, info.WithAlphaType(SKAlphaType.Premul));
                 }
             }
             catch (ArgumentException) { }       // Skia throws for bytes no codec recognises

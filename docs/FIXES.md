@@ -73,7 +73,7 @@ Product decisions taken while fixing are listed at the end.
 | M1 | Circle radius wrong on non-square images | Still present | fixed | 8302464 | Drawn radius measured in pixels (passes through the pointer in every direction), stored as a fraction of the width like resize. |
 | M11 | "Zoom out" makes large images bigger | Still present | fixed | 8302464 | Zoom-out limit = min(0.1, half the fit scale); zooming out never enlarges, zooming in never shrinks. |
 | R2-M3 | Delete Image silently saves every other pending edit | Still present | fixed | fb155af | Delete Image no longer saves the report: it removes the image from the working copy (unsaved change); the app's copy goes to the Recycle Bin when the report is saved; "No" brings the image back. |
-| M18 | Problems in the AI analysis flow | Changed | pending | | see R4-H2, R4-M1, R4-M4 |
+| M18 | Problems in the AI analysis flow | Changed | fixed | c970ff7 | Remaining parts fixed: warnings kept and shown (R4-H2), adjusted circles kept (R4-M1), cancel/undo/overlay (R4-M4); MockAnnotationService deleted (85f0531). |
 | M2 | Hit-testing uses mixed units | Worse | fixed | 8302464 | See R4-M3. |
 | M5 | New images default to "serviceable" | Still present | fixed | 8302464 | New pictures start as לא נבדק (not reviewed); the button marks שמיש / גו"ז. Save says how many are still not reviewed (no question); Excel leaves their cell empty. Existing stored statuses are kept. |
 | M4 | "Unserviceable" button never turns red | Fixed | was fixed | | tooltip spelling fixed with M5 |
@@ -84,14 +84,14 @@ Product decisions taken while fixing are listed at the end.
 | M6 | Report Entry drops the Test Date | Fixed | was fixed | | |
 | L1 | Thumbnails decode at full resolution | Worse | fixed | 8302464 | See R4-M5. |
 | L2 | Thumbnail converter throws on a corrupt image | Fixed | was fixed | | |
-| R3-L4 | Timestamps from the local clock | Still present | pending | | |
+| R3-L4 | Timestamps from the local clock | Still present | fixed | (this) | Start-up warns when the computer clock is behind the newest saved report. Stored times stay local with their UTC offset (System.Text.Json writes it), so they are unambiguous. |
 | L10 | Build warnings | Worse | pending | | |
 | R2-L9 | Default Test Date uses the culture's calendar | Still present | fixed | ce22530 | Default Test Date written with the invariant (Gregorian) calendar, ISO yyyy-MM-dd. |
-| R2-L2 | Look-alike user names accepted | Still present | pending | | |
-| R2-L11 | Light theme has no selection colours | Still present | pending | | |
+| R2-L2 | Look-alike user names accepted | Still present | fixed | (this) | New user names are normalised (NFKC, invisible characters removed, spaces collapsed), limited to letters, digits, spaces and . _ -, and compared in that form (look-alikes refused). |
+| R2-L11 | Light theme has no selection colours | Still present | fixed | (this) | Light theme defines the selection colours like the dark theme. |
 | L5 | Admin input validation | Still present | fixed | 85f0531 | Options: trimmed, blank refused, duplicates found case-insensitively (ce22530). Admin panel: the Add buttons and Add User stay disabled for blank or whitespace input. |
 | L9 | Role checks case-sensitive | Still present | fixed | 85f0531 | UserService.SameName (case and spaces ignored) used for every role check: editor, Hub roles, report list, login. |
-| R3-L3 | Exported images lose colour profile and capture time | Still present | pending | | |
+| R3-L3 | Exported images lose colour profile and capture time | Still present | fixed | (this) | Photos are decoded into sRGB (their ICC profile is applied); exported JPEGs carry the source EXIF block with the orientation set to upright. |
 | R2-L7 | Misleading export error for long names | Still present | partly | 4d2a0c1 | Folder names are capped at 60 characters and errors say "the file or folder name is too long". Option length is not limited when an option is added. |
 | L8 | "Save complete" box asks a question | Still present | fixed | 4d2a0c1 | The completion box says what was saved and exported where ("2 of 3 picture(s) exported ... Folder: ...") and lists what was not, with reasons. |
 | L3 | Rotation not saved but marks dirty | Still present | fixed | fb155af | Rotation is a view setting: no longer an unsaved change (it is still not saved, as before). |
@@ -100,18 +100,18 @@ Product decisions taken while fixing are listed at the end.
 | R2-L4 | Report creator opened as Inspector | Still present | fixed | 85f0531 | After Submit the creator opens the report in the role it gives them (inspector, verifier or both); a creator who is not assigned goes to the Hub with a message. |
 | L6 | Dead and unfinished code | Worse | fixed | 85f0531 | Removed: ImageExportService, MockAnnotationService, 10 unused converters, DashboardViewModel, the editor's Excel copy and unused user list, Models/ImageItemModel (GetOrCreateReportImageFolder was already gone); stale Compile Remove entries dropped. |
 | R3-L2 | Trailing colons in Hebrew PDF labels | Not re-tested | pending | | |
-| L7 | Deleting a project leaves its folders | Still present | pending | | |
+| L7 | Deleting a project leaves its folders | Still present | fixed | (this) | Deleting permanently sends the report's picture folders (unless another report uses them) and its export folder to the Recycle Bin; a copy of the record stays in deleted-reports\. |
 | R2-L5 | Hub "Next" past the end | Still present | fixed | 85f0531 | Hub Next/Previous only move inside the list; the index is clamped before use. |
 | R2-L6 | Two queued Submit commands create two reports | Still present | fixed | 8302464 | Submit ignores a second click while one runs. |
 | R3-L1 | Failed submit leaves copied images | Still present | fixed | 8302464 | A report that can't be saved is not kept in memory and its copied pictures are removed. |
 | R2-L3 | Every copy fails, report still created | Still present | fixed | 8302464 | If no picture could be copied no empty report is created; partial failures are listed in one message. |
-| R2-L10 | Accessibility gaps | Still present | pending | | |
-| R2-L8 | Dates always in US format | Still present | pending | | |
-| G-6 | Any assignee can delete a whole report | Still present | pending | | |
-| G-8 | Deleting a user rewrites past reports | Still present | pending | | |
-| G-12 | Either role can flip a status, no record | Still present | pending | | |
-| G-5 | No audit trail, sign-off or locked state | Still present | pending | | |
-| G-24 | No app/detector version stored | Still present | pending | | |
+| R2-L10 | Accessibility gaps | Still present | fixed | (this) | Buttons and inputs with a tooltip have AutomationProperties.Name; grids and tree named; thumbnails, reports and folders have readable names (ToString); Enter opens the selected report in the Hub tree and list. |
+| R2-L8 | Dates always in US format | Still present | fixed | (this) | Hub dates shown as yyyy-MM-dd HH:mm (unambiguous in every locale). |
+| G-6 | Any assignee can delete a whole report | Still present | fixed | (this) | Hub Delete hides the report (IsDeleted, DeletedBy, DeletedAt) and audits it; Admin Panel → Deleted Reports restores it or deletes it permanently. |
+| G-8 | Deleting a user rewrites past reports | Still present | fixed | (this) | Users are disabled, not deleted (IsActive): names stay on past reports, login refused, not offered for new work, Enable undoes it; the last active admin can't be disabled. Reports already rewritten by older versions are not changed back. |
+| G-12 | Either role can flip a status, no record | Still present | fixed | (this) | Each saved status change records who and when (StatusChangedBy) and goes to the audit log; both roles may still change statuses. |
+| G-5 | No audit trail, sign-off or locked state | Still present | fixed | (this) | Append-only audit\audit-yyyy.jsonl (UTC, user, action, report, detail): logins, report created/saved/deleted/restored/removed, status changes, assignments, users added/disabled/enabled, password changes. A signed/locked report state is not added (see decisions). |
+| G-24 | No app/detector version stored | Still present | fixed | (this) | Reports store AppVersion and SchemaVersion (2) on every save; AI notes name the detector (model checksums, threshold) and the app version. |
 
 ## Duplicate code (section 4)
 
@@ -170,3 +170,11 @@ Each was taken as the safest user-preserving option; the Command Center or the u
 22. **Single instance:** one copy of the app per data folder on the computer; a second copy explains and exits.
 23. **Unhandled errors** are logged and shown, and the app keeps running so the user can save (instead of closing).
 24. **Low disk space** (under 5 GB) warns at start-up and on Submit; nothing is blocked.
+25. **EXIF orientation:** photos are shown and exported upright. Circles that earlier versions saved on sideways photos are moved to the same spot automatically, once per report (a picture whose file is missing at that moment can't be moved, because the orientation is read from the file).
+26. **DICOM is never scaled** for the editor (the detail is what is inspected); grey X-rays are held as 8-bit instead. Only photos over 6000 px are scaled, and only on screen.
+27. **Deleting a report** in the Hub is restorable (Admin Panel → Deleted Reports); only "Delete permanently" there removes it, sending its folders to the Recycle Bin. Everyone who could delete before still can.
+28. **Deleting a user** disables the account instead; past reports keep the real name. Open work is reassigned by the admin in Report Assignments (not automatically to "[Deleted User]"). Reports already rewritten by earlier versions stay as they are.
+29. **Status changes** are recorded (who, when) but both roles can still make them; no role restriction was added.
+30. **Audit log** is added; a signed/locked report state is **not** added (it would block edits; a product decision for the users).
+31. **User names:** letters (any script), digits, spaces and . _ - (max 40), normalised; existing names are not changed.
+32. **R3-L2** (trailing colons in the Hebrew PDF labels) was "Not re-tested" in round 4 and is outside the brief; not changed. It needs a look at a real PDF with a Hebrew reader.

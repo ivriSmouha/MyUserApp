@@ -33,7 +33,7 @@
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                 <!-- Button to switch the application's visual theme. -->
                 <Button Style="{DynamicResource IconButtonToolBarStyle}" Command="{Binding SwitchThemeCommand}"
-                        ToolTip="Switch Theme">
+                        ToolTip="Switch Theme" AutomationProperties.Name="Switch Theme">
                     <iconPacks:PackIconModern Kind="WeatherSun" />
                 </Button>
                 <!-- Button to log out and return to the login screen. -->
@@ -83,6 +83,8 @@
                             <!-- H8: passwords are stored as hashes and never shown -->
                             <DataGridCheckBoxColumn Header="Must change password" Binding="{Binding MustChangePassword}" Width="150"/>
                             <DataGridCheckBoxColumn Header="Is Admin" Binding="{Binding IsAdmin}" Width="100"/>
+                            <!-- G-8: accounts are disabled, not deleted (past reports keep the name) -->
+                            <DataGridCheckBoxColumn Header="Active" Binding="{Binding IsActive}" Width="70"/>
 
                             <!-- Template column for action buttons (e.g., Delete). -->
                             <DataGridTemplateColumn Header="Password" Width="130">
@@ -104,7 +106,18 @@
                                                 CommandParameter="{Binding}">
                                             <StackPanel Orientation="Horizontal">
                                                 <iconPacks:PackIconModern Kind="Delete" VerticalAlignment="Center" Margin="0,0,5,0" Width="12" Height="12"/>
-                                                <TextBlock Text="Delete"/>
+                                                <TextBlock>
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Text" Value="Disable"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsActive}" Value="False">
+                                                                    <Setter Property="Text" Value="Enable"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
                                             </StackPanel>
 
                                             <!-- Style with triggers to disable deletion for protected users. -->
@@ -167,6 +180,36 @@
                 </DockPanel>
             </TabItem>
             <!-- ======================= OPTIONS MANAGEMENT TAB ======================= -->
+            <!-- ======================= DELETED REPORTS TAB (G-6, L7) ======================= -->
+            <TabItem Header="Deleted Reports">
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Bottom" Margin="5,10,5,5" TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextBrush}"
+                               Text="Reports deleted in the Hub are kept here. Restore brings a report back; Delete permanently sends its pictures and exports to the Recycle Bin."/>
+                    <DataGrid ItemsSource="{Binding DeletedReports}" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single"
+                              AutomationProperties.Name="Deleted reports">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Report" Binding="{Binding ProjectName}" Width="*"/>
+                            <DataGridTextColumn Header="Deleted by" Binding="{Binding DeletedBy}" Width="120"/>
+                            <DataGridTextColumn Header="Deleted at" Binding="{Binding DeletedAt, StringFormat='yyyy-MM-dd HH:mm'}" Width="130"/>
+                            <DataGridTemplateColumn Header="" Width="230">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Orientation="Horizontal">
+                                            <Button Content="Restore" Margin="2" Style="{StaticResource SecondaryButtonStyle}"
+                                                    Command="{Binding DataContext.RestoreReportCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}"
+                                                    CommandParameter="{Binding}"/>
+                                            <Button Content="Delete permanently" Margin="2" Style="{StaticResource SecondaryButtonStyle}"
+                                                    Command="{Binding DataContext.PurgeReportCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}"
+                                                    CommandParameter="{Binding}"/>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </DockPanel>
+            </TabItem>
+
             <TabItem Header="Options Management">
                 <!-- Grid to layout the four option management sections. -->
                 <Grid>

@@ -70,7 +70,7 @@ namespace MyUserApp.ViewModels
             _currentUser = user;
             if (user.IsAdmin)
             {
-                var adminPanelVM = new AdminPanelViewModel();
+                var adminPanelVM = new AdminPanelViewModel(user.Username);
                 adminPanelVM.OnLogoutRequested += ShowLoginView;
                 CurrentView = adminPanelVM;
             }

@@ -95,10 +95,10 @@
                                 <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding ReportTestDate, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" VerticalAlignment="Center" Margin="0,3"/>
                                 <TextBlock Grid.Row="5" Text="Inspector:" VerticalAlignment="Center" Margin="0,0,10,0"/>
                                 <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding ReportInspectorName, Mode=OneWay}" IsReadOnly="True" Margin="0,3"
-                                         ToolTip="Assigned by the administrator (Admin Panel, Report Assignments)"/>
+                                         ToolTip="Assigned by the administrator (Admin Panel, Report Assignments)" AutomationProperties.Name="Assigned by the administrator (Admin Panel, Report Assignments)"/>
                                 <TextBlock Grid.Row="6" Text="Verifier:" VerticalAlignment="Center" Margin="0,0,10,0"/>
                                 <TextBox Grid.Row="6" Grid.Column="1" Text="{Binding ReportVerifierName, Mode=OneWay}" IsReadOnly="True" Margin="0,3"
-                                         ToolTip="Assigned by the administrator (Admin Panel, Report Assignments)"/>
+                                         ToolTip="Assigned by the administrator (Admin Panel, Report Assignments)" AutomationProperties.Name="Assigned by the administrator (Admin Panel, Report Assignments)"/>
                                 <!-- כפתור לייצוא כל התמונות המסומנות -->
                                 <!-- כפתור לייצוא כל התמונות המסומנות מופיע כאן -->
                                 <Button Grid.Row="7" Grid.ColumnSpan="2" 
@@ -106,7 +106,7 @@
                                         Command="{Binding ExportSelectedImagesCommand}" 
                                         Style="{DynamicResource SecondaryButtonStyle}"  
                                         Margin="0,10,0,5"
-                                        ToolTip="ייצוא כל התמונות שעבורן סומן V אל תיקייה לבחירתך"/>
+                                        ToolTip="ייצוא כל התמונות שעבורן סומן V אל תיקייה לבחירתך" AutomationProperties.Name="ייצוא כל התמונות שעבורן סומן V אל תיקייה לבחירתך"/>
                             </Grid>
                         </Expander>
                         <Expander Header="Annotation Filters" IsExpanded="True">
@@ -202,7 +202,7 @@
                                                     Command="{Binding ToggleStatusCommand}" 
                                                     Height="30" 
                                                     FontWeight="Bold" 
-                                                    ToolTip="לחץ כדי לסמן: שמיש / גו&quot;ז (תמונה חדשה: לא נבדק)">
+                                                    ToolTip="לחץ כדי לסמן: שמיש / גו&quot;ז (תמונה חדשה: לא נבדק)" AutomationProperties.Name="לחץ כדי לסמן: שמיש / גו&quot;ז (תמונה חדשה: לא נבדק)">
                                                 <Button.Style>
                                                     <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
                                                         <Setter Property="Background" Value="{DynamicResource SecondaryBackgroundBrush}"/>
@@ -227,7 +227,7 @@
                                                     Height="30" 
                                                     Margin="3,0,0,0"
                                                     Style="{DynamicResource SecondaryButtonStyle}"
-                                                    ToolTip="ייצוא תמונה זו למחשב כ-JPEG">
+                                                    ToolTip="ייצוא תמונה זו למחשב כ-JPEG" AutomationProperties.Name="ייצוא תמונה זו למחשב כ-JPEG">
                                                 <iconPacks:PackIconModern Kind="Save" Width="14" Height="14" VerticalAlignment="Center" HorizontalAlignment="Center"/>
                                             </Button>
 
@@ -236,7 +236,7 @@
           IsChecked="{Binding IsSelectedForExport, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" 
           VerticalAlignment="Center" 
           Margin="5,0,0,0"
-          ToolTip="בחר תמונה זו לייצוא מרוכז"/>
+          ToolTip="בחר תמונה זו לייצוא מרוכז" AutomationProperties.Name="בחר תמונה זו לייצוא מרוכז"/>
 
                                         </Grid>
                                     </Grid>
@@ -291,19 +291,19 @@
                 </Border>
                 <Border Background="{DynamicResource SecondaryBackgroundBrush}" CornerRadius="3">
                     <StackPanel Orientation="Horizontal">
-                        <Button Style="{DynamicResource IconButtonToolBarStyle}" Command="{Binding UndoCommand}" ToolTip="Undo">
+                        <Button Style="{DynamicResource IconButtonToolBarStyle}" Command="{Binding UndoCommand}" ToolTip="Undo" AutomationProperties.Name="Undo">
                             <iconPacks:PackIconModern Kind="Undo"/>
                         </Button>
-                        <Button Style="{DynamicResource IconButtonToolBarStyle}" Command="{Binding RedoCommand}" ToolTip="Redo">
+                        <Button Style="{DynamicResource IconButtonToolBarStyle}" Command="{Binding RedoCommand}" ToolTip="Redo" AutomationProperties.Name="Redo">
                             <iconPacks:PackIconModern Kind="Redo"/>
                         </Button>
-                        <Button Style="{DynamicResource IconButtonToolBarStyle}" Command="{Binding RotateLeftCommand}" ToolTip="Rotate Left">
+                        <Button Style="{DynamicResource IconButtonToolBarStyle}" Command="{Binding RotateLeftCommand}" ToolTip="Rotate Left" AutomationProperties.Name="Rotate Left">
                             <iconPacksMaterial:PackIconMaterial Kind="RotateLeft"/>
                         </Button>
-                        <Button Style="{DynamicResource IconButtonToolBarStyle}" Command="{Binding RotateRightCommand}" ToolTip="Rotate Right">
+                        <Button Style="{DynamicResource IconButtonToolBarStyle}" Command="{Binding RotateRightCommand}" ToolTip="Rotate Right" AutomationProperties.Name="Rotate Right">
                             <iconPacksMaterial:PackIconMaterial Kind="RotateRight"/>
                         </Button>
-                        <Button Style="{DynamicResource IconButtonToolBarStyle}" Command="{Binding ResetViewCommand}" ToolTip="Reset View">
+                        <Button Style="{DynamicResource IconButtonToolBarStyle}" Command="{Binding ResetViewCommand}" ToolTip="Reset View" AutomationProperties.Name="Reset View">
                             <iconPacksMaterial:PackIconMaterial Kind="FitToScreenOutline"/>
                         </Button>
                     </StackPanel>
@@ -364,8 +364,8 @@
             <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom" HorizontalAlignment="Right" Margin="10" Panel.ZIndex="5">
                 <Button Content="{Binding DetectButtonText}" Command="{Binding RunAiAnalysisCommand}" Style="{DynamicResource SecondaryButtonStyle}"
                         ToolTip="{Binding DetectButtonToolTip}"/>
-                <Button Command="{Binding SaveOnlyCommand}" Margin="10,0,0,0" Style="{StaticResource SaveButtonStyle}" ToolTip="Save all changes and export the full report."/>
-                <Button Content="Save and Finish" Command="{Binding FinishEditingCommand}" Margin="10,0,0,0" Style="{StaticResource PrimaryActionButtonStyle}" ToolTip="Save all changes, export, and return to the project hub."/>
+                <Button Command="{Binding SaveOnlyCommand}" Margin="10,0,0,0" Style="{StaticResource SaveButtonStyle}" ToolTip="Save all changes and export the full report." AutomationProperties.Name="Save all changes and export the full report."/>
+                <Button Content="Save and Finish" Command="{Binding FinishEditingCommand}" Margin="10,0,0,0" Style="{StaticResource PrimaryActionButtonStyle}" ToolTip="Save all changes, export, and return to the project hub." AutomationProperties.Name="Save all changes, export, and return to the project hub."/>
             </StackPanel>
         </Grid>
     </Grid>

@@ -297,6 +297,7 @@ namespace MyUserApp.ViewModels
         }*/
         public class AircraftFolder : BaseViewModel // הוספנו ירושה כדי שהמסך יתעדכן
         {
+            public override string ToString() => AircraftName ?? "";      // R2-L10
             private string _aircraftName;
             private bool _isEditing;
             public string AircraftName
@@ -353,15 +354,15 @@ namespace MyUserApp.ViewModels
                 return;
 
             var result = MessageBox.Show(
-                $"Delete project '{project.ProjectName}' ?",
+                $"Delete project '{project.ProjectName}' ?\nThe administrator can restore it (Admin Panel, Deleted Reports).",
                 "Confirm Delete",
                 MessageBoxButton.YesNo,
                 MessageBoxImage.Warning);
             if (result != MessageBoxResult.Yes)
                 return;
 
-            // 1. מחיקה מהמסד נתונים/שירות
-            ReportService.Instance.DeleteReport(project.Report);
+            // 1. G-6: hidden and recorded, not removed: the administrator can restore it or remove it for good (L7)
+            if (!ReportService.Instance.SoftDelete(project.Report, _currentUser?.Username)) return;
 
             // 2. עדכון הטבלה המרכזית (זה מה שהיה לך)
             _recentProjects.Remove(project);

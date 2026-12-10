@@ -135,8 +135,29 @@ namespace MyUserApp.ViewModels
         /// Initializes a new instance of the AdminPanelViewModel.
         /// Sets up data views and commands.
         /// </summary>
-        public AdminPanelViewModel()
+        private readonly string _adminName;
+
+        /// <summary>G-6: reports deleted from the Hub (hidden, restorable).</summary>
+        public ObservableCollection<InspectionReportModel> DeletedReports { get; } = new ObservableCollection<InspectionReportModel>();
+        public ICommand RestoreReportCommand { get; }
+        public ICommand PurgeReportCommand { get; }
+
+        public AdminPanelViewModel(string adminName = "admin")
         {
+            _adminName = adminName;
+            RestoreReportCommand = new RelayCommand(o =>
+            {
+                if (o is InspectionReportModel r && ReportService.Instance.Restore(r, _adminName)) { LoadDeletedReports(); LoadAssignments(); }
+            });
+            PurgeReportCommand = new RelayCommand(o =>
+            {
+                if (o is not InspectionReportModel r) return;
+                if (MessageBox.Show($"Remove '{r.ProjectName}' permanently?\nIts pictures and exports go to the Recycle Bin; a copy of the record is kept in the data folder (deleted-reports).",
+                                    "Delete permanently", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+                MessageBox.Show(ReportService.Instance.Purge(r, _adminName), "Delete permanently");
+                LoadDeletedReports();
+            });
+            LoadDeletedReports();
             // Set up the user list view and its filter.
             UsersView = CollectionViewSource.GetDefaultView(UserService.Instance.Users);
             UsersView.Filter = FilterUsers;
@@ -169,7 +190,7 @@ namespace MyUserApp.ViewModels
             foreach (var r in ReportService.Instance.GetAllReports().OrderByDescending(r => r.LastModifiedDate))
                 Assignments.Add(new AssignmentRow(r));
             AssignableUsers.Clear();
-            foreach (var u in UserService.Instance.Users.Where(u => !u.IsAdmin && u.Username != UserService.DeletedUserUsername))
+            foreach (var u in UserService.Instance.Assignable)
                 AssignableUsers.Add(u.Username);
         }
 
@@ -188,6 +209,7 @@ namespace MyUserApp.ViewModels
                 if (ReportService.Instance.UpdateReport(r))
                 {
                     AppLog.Info($"Assignment of \"{r.ProjectName}\" ({r.ReportId}) changed by the administrator: {before} -> {row.Inspector} / {row.Verifier}");
+                    AuditLog.Write(_adminName, "assignment changed", r.ReportId, $"{before} -> {row.Inspector} / {row.Verifier}");
                     row.AcceptChanges();
                     saved++;
                 }
@@ -243,6 +265,7 @@ namespace MyUserApp.ViewModels
                 MustChangePassword = true, IsAdmin = this.NewUserIsAdmin
             };
             if (!UserService.Instance.AddUser(newUser)) return;
+            AuditLog.Write(_adminName, "user added", null, newUser.Username);
             // Clear input fields after adding the user.
             NewUsername = "";
             NewPassword = "";
@@ -252,23 +275,35 @@ namespace MyUserApp.ViewModels
         /// <summary>
         /// Executes the logic to delete a selected user after confirmation.
         /// </summary>
+        /// <summary>
+        /// G-8: the "Delete" button of a user disables the account (and "Enable" turns it back on). Past reports keep the
+        /// name; open work can be given to someone else in Report Assignments.
+        /// </summary>
         private void DeleteUser(object obj)
         {
-            if (obj is UserModel userToDelete)
+            if (obj is not UserModel user) return;
+            if (!user.IsActive)
             {
-                // Get project counts to inform the admin of the impact.
-                var (inspectorCount, verifierCount) = ReportService.Instance.GetProjectCountsForUser(userToDelete.Username);
-                string message = $"Are you sure you want to delete the user '{userToDelete.Username}'?\n\n" +
-                                 $"This will reassign all of their projects to the '{UserService.DeletedUserUsername}' account.\n" +
-                                 $"Projects affected: {inspectorCount} as Inspector, {verifierCount} as Verifier.\n\n" +
-                                 "This action cannot be undone.";
-
-                // Show a confirmation dialog before proceeding.
-                if (MessageBox.Show(message, "Confirm Deletion", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes)
-                {
-                    UserService.Instance.DeleteUserAndReassignProjects(userToDelete);
-                }
+                if (UserService.Instance.SetActive(user, true, _adminName)) { UsersView.Refresh(); LoadAssignments(); }
+                return;
             }
+            var (inspectorCount, verifierCount) = ReportService.Instance.GetProjectCountsForUser(user.Username);
+            string message = $"Disable the user '{user.Username}'?\n\n" +
+                             "They can no longer log in and are not offered for new reports. Their name stays on past reports " +
+                             $"({inspectorCount} as Inspector, {verifierCount} as Verifier); reassign open work in Report Assignments.\n" +
+                             "You can enable the account again at any time.";
+            if (MessageBox.Show(message, "Disable user", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes &&
+                UserService.Instance.SetActive(user, false, _adminName))
+            {
+                UsersView.Refresh();
+                LoadAssignments();
+            }
+        }
+
+        private void LoadDeletedReports()
+        {
+            DeletedReports.Clear();
+            foreach (var r in ReportService.Instance.GetDeletedReports()) DeletedReports.Add(r);
         }
         #endregion
 

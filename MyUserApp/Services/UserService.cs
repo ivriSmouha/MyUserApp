@@ -137,7 +137,10 @@ namespace MyUserApp.Services
         {
             var user = Users.FirstOrDefault(u => SameName(u.Username, username));
             if (user == null || user.Username == DeletedUserUsername || string.IsNullOrEmpty(user.PasswordHash)) return null;
-            return PasswordHasher.Verify(password ?? "", user.PasswordHash) ? user : null;
+            if (!user.IsActive) return null;                 // G-8: a disabled account
+            bool ok = PasswordHasher.Verify(password ?? "", user.PasswordHash);
+            AuditLog.Write(user.Username, ok ? "login" : "login failed (wrong password)");
+            return ok ? user : null;
         }
 
         /// <summary>Sets a user's password (stored as a hash). Returns false, after telling the user why, if it can't.</summary>
@@ -150,7 +153,11 @@ namespace MyUserApp.Services
             bool oldMust = user.MustChangePassword;
             user.PasswordHash = PasswordHasher.Hash(newPassword);
             user.MustChangePassword = mustChange;
-            if (SaveUsers()) return true;
+            if (SaveUsers())
+            {
+                AuditLog.Write(user.Username, mustChange ? "password reset by the administrator" : "password changed");
+                return true;
+            }
             user.PasswordHash = oldHash;
             user.MustChangePassword = oldMust;
             return false;
@@ -171,12 +178,37 @@ namespace MyUserApp.Services
         }
 
         /// <summary>Adds a user. Returns false (after telling the user why) when the name is taken or reserved.</summary>
+        /// <summary>
+        /// R2-L2: a user name in one form: Unicode NFKC (full-width and compatibility letters become plain ones), invisible
+        /// format characters removed, spaces trimmed and collapsed.
+        /// </summary>
+        public static string NormalizeName(string name)
+        {
+            var n = (name ?? "").Normalize(System.Text.NormalizationForm.FormKC);
+            n = new string(n.Where(c => char.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.Format).ToArray());
+            return System.Text.RegularExpressions.Regex.Replace(n.Trim(), @"\s+", " ");
+        }
+
+        /// <summary>Why a new user name is refused, or null: letters, digits, spaces and . _ - only.</summary>
+        public static string NameProblem(string name)
+        {
+            var n = NormalizeName(name);
+            if (n.Length == 0) return "Enter a user name.";
+            if (n.Length > 40) return "A user name can have at most 40 characters.";
+            if (!n.All(c => char.IsLetterOrDigit(c) || c == ' ' || c == '.' || c == '_' || c == '-'))
+                return "A user name can contain letters, digits, spaces and . _ - only.";
+            return null;
+        }
+
         public bool AddUser(UserModel newUser)
         {
             if (newUser == null || string.IsNullOrWhiteSpace(newUser.Username)) return false;
-            if (Users.Any(u => SameName(u.Username, newUser.Username)))
+            // R2-L2: one normal form for a new name (no hidden characters, no look-alike of an existing account)
+            if (NameProblem(newUser.Username) is string bad) { MessageBox.Show(bad, "User name"); return false; }
+            newUser.Username = NormalizeName(newUser.Username);
+            if (Users.Any(u => string.Equals(NormalizeName(u.Username), newUser.Username, StringComparison.OrdinalIgnoreCase)))
             {
-                MessageBox.Show("Username already exists.");
+                MessageBox.Show("Username already exists (or looks the same as an existing one).");
                 return false;
             }
 
@@ -190,25 +222,25 @@ namespace MyUserApp.Services
         }
 
         /// <summary>
-        /// Deletes a user after reassigning their projects to the special "[Deleted User]" account.
+        /// G-8: "deleting" a user disables the account: it can't log in and is not offered for new assignments, and past
+        /// reports keep the real name (history is never rewritten). Enabling it again restores the login.
         /// </summary>
-        public bool DeleteUserAndReassignProjects(UserModel userToDelete)
+        public bool SetActive(UserModel user, bool active, string byAdmin)
         {
-            if (userToDelete == null || SameName(userToDelete.Username, "admin") || userToDelete.Username == DeletedUserUsername)
+            if (user == null || user.Username == DeletedUserUsername) return false;
+            if (!active && (SameName(user.Username, "admin") || (user.IsAdmin && Users.Count(u => u.IsAdmin && u.IsActive) <= 1)))
             {
-                // This is a safety check. The UI should prevent this.
-                MessageBox.Show("This user cannot be deleted.", "Deletion Not Allowed");
+                MessageBox.Show("This user cannot be disabled (the app needs an active administrator).", "Not allowed");
                 return false;
             }
-
-            // Step 1: Reassign projects.
-            if (!ReportService.Instance.ReassignProjects(userToDelete.Username, DeletedUserUsername)) return false;
-
-            // Step 2: Remove the user from the collection.
-            Users.Remove(userToDelete);
-
-            // Step 3: Save the updated user list.
-            return SaveUsers();
+            bool old = user.IsActive;
+            user.IsActive = active;
+            if (!SaveUsers()) { user.IsActive = old; return false; }
+            AuditLog.Write(byAdmin, active ? "user enabled" : "user disabled", null, user.Username);
+            return true;
         }
+
+        /// <summary>Users who can be given new work: active, not administrators, not the placeholder.</summary>
+        public IEnumerable<UserModel> Assignable => Users.Where(u => u.IsActive && !u.IsAdmin && u.Username != DeletedUserUsername);
     }
 }

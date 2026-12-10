@@ -496,11 +496,14 @@ namespace MyUserApp.ViewModels
         /// <summary>What "unsaved changes" compares: the saved content, without the save time.</summary>
         private static string Fingerprint(InspectionReportModel snapshot)
         {
-            var keep = snapshot.LastModifiedDate;
-            snapshot.LastModifiedDate = default;
-            string json = System.Text.Json.JsonSerializer.Serialize(snapshot);
-            snapshot.LastModifiedDate = keep;
-            return json;
+            // the save's own records (time, who changed a status, app version) are not "unsaved changes"
+            var c = snapshot.Clone();
+            c.LastModifiedDate = default;
+            c.StatusChangedBy = null;
+            c.AppVersion = null;
+            c.SchemaVersion = 0;
+            c.PictureOrientation = 0;
+            return System.Text.Json.JsonSerializer.Serialize(c);
         }
 
         /// <summary>Recomputes <see cref="IsDirty"/>: true exactly when the editor's content differs from the last save.</summary>
@@ -610,6 +613,15 @@ namespace MyUserApp.ViewModels
             {
                 var snapshot = BuildSnapshot();
                 snapshot.LastModifiedDate = DateTime.Now;
+                // G-12: who changed each status, and when
+                var changes = new List<string>();
+                foreach (var (path, status) in snapshot.ImageStatuses)
+                {
+                    _saved.ImageStatuses.TryGetValue(path, out var was);
+                    if (was == status) continue;
+                    snapshot.StatusChangedBy[path] = $"{_userName} · {DateTime.UtcNow:yyyy-MM-dd HH:mm} UTC";
+                    if (was != null || status != ImageItemModel.NotReviewed) changes.Add($"{Path.GetFileName(path)}: {was ?? "-"} → {status}");
+                }
                 var before = _saved.Clone();
                 _saved.CopyFrom(snapshot);
                 if (!ReportService.Instance.UpdateReport(_saved))
@@ -617,6 +629,11 @@ namespace MyUserApp.ViewModels
                     _saved.CopyFrom(before);      // the report other screens see stays what is on disk
                     return false;
                 }
+                _report.StatusChangedBy = new Dictionary<string, string>(snapshot.StatusChangedBy);
+                // G-5: the save and every status change go to the audit log
+                AuditLog.Write(_userName, "report saved", _saved.ReportId,
+                               $"{snapshot.ImagePaths.Count} picture(s), {snapshot.AnnotationsByImage.Values.Sum(l => l.Count)} circle(s)");
+                foreach (var c in changes) AuditLog.Write(_userName, "status changed", _saved.ReportId, c);
                 _savedFingerprint = Fingerprint(snapshot);
                 RefreshDirty();
 
@@ -719,7 +736,7 @@ namespace MyUserApp.ViewModels
                 {
                     using var bmp = PictureRenderer.Load(imagePath);
                     using var jpeg = PictureRenderer.ComposeJpeg(bmp, circles, adjustments);
-                    PictureRenderer.WriteFileAtomic(destinationPath, jpeg.AsSpan());
+                    PictureRenderer.WriteFileAtomic(destinationPath, ExifCopy.WithSourceExif(imagePath, jpeg.AsSpan()));   // R3-L3
                     return null;
                 }
                 catch (Exception ex)
@@ -1360,6 +1377,7 @@ namespace MyUserApp.ViewModels
                 else if (detection.ProviderNote != null)
                     notes.Add("⚠ " + detection.ProviderNote);
                 if (detection.ProviderNote != null) AppLog.Warn("FOD detector: " + detection.ProviderNote);
+                notes.Add($"Detector: {FodDetectionService.DetectorVersion}; app {ReportService.CurrentAppVersion}");   // G-24
                 _report.AiNotesByImage[path] = notes;
                 RefreshDirty();
                 if (detection.SwitchedToCpu)                 // said once, in plain words, when it happens
@@ -1743,6 +1761,9 @@ namespace MyUserApp.ViewModels
 
 
         public ICommand ToggleStatusCommand { get; }
+
+        /// <summary>R2-L10: what a screen reader says for a thumbnail.</summary>
+        public override string ToString() => $"{Path.GetFileName(FilePath)}, {Status}";
 
         public ImageItemModel(string path, Action setDirtyAction)
         {

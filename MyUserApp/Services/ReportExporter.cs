@@ -104,7 +104,7 @@ namespace MyUserApp.Services
                 {
                     using var bmp = PictureRenderer.Load(path);
                     using var jpeg = PictureRenderer.ComposeJpeg(bmp, mine, adj);
-                    PictureRenderer.WriteFileAtomic(Path.Combine(folder, names[path]), jpeg.AsSpan());
+                    PictureRenderer.WriteFileAtomic(Path.Combine(folder, names[path]), ExifCopy.WithSourceExif(path, jpeg.AsSpan()));   // R3-L3
                     written.Add(names[path]);
                     outcome.JpegsWritten++;
                 }

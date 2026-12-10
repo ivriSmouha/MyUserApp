@@ -28,6 +28,31 @@ namespace MyUserApp.Services
         /// <summary>Why the detector can't be used (one sentence for the user), or null (R4-L1).</summary>
         public string? Problem => FodDetector.Problem;
 
+        /// <summary>
+        /// G-24: which detector made the circles (model checksums and threshold from fod_deploy.json), kept with the
+        /// report's AI notes so a later reader knows the version.
+        /// </summary>
+        public static string DetectorVersion => _version ??= ReadVersion();
+        private static string? _version;
+
+        private static string Short(string? sha) => string.IsNullOrEmpty(sha) ? "?" : sha.Substring(0, Math.Min(8, sha.Length));
+
+        private static string ReadVersion()
+        {
+            try
+            {
+                string path = Path.Combine(AppContext.BaseDirectory, "Models", "Fod", "fod_deploy.json");
+                using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
+                var root = doc.RootElement;
+                var models = root.TryGetProperty("model_sha256", out var m) && m.ValueKind == System.Text.Json.JsonValueKind.Object
+                    ? string.Join(", ", m.EnumerateObject().OrderBy(p => p.Name).Select(p => p.Name + " " + Short(p.Value.GetString())))
+                    : "";
+                string thr = root.TryGetProperty("thr", out var t) ? t.ToString() : "?";
+                return $"models {(models.Length > 0 ? models : "unknown")}; threshold {thr}";
+            }
+            catch (Exception) { return "unknown"; }
+        }
+
         /// <summary>"GPU", "CPU", or "" before the models are loaded.</summary>
         public string Device => FodDetector.Device;
 

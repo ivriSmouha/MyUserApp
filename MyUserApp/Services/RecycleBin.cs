@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Runtime.InteropServices;
 
 namespace MyUserApp.Services
@@ -10,7 +10,8 @@ namespace MyUserApp.Services
         public static string Send(string path)
         {
             if (Override != null) return Override(path);
-            if (!File.Exists(path)) return null;
+            bool folder = Directory.Exists(path);         // L7: a report's folders go to the bin as well
+            if (!folder && !File.Exists(path)) return null;
             var op = new SHFILEOPSTRUCT
             {
                 wFunc = FO_DELETE,
@@ -20,7 +21,7 @@ namespace MyUserApp.Services
             int rc = SHFileOperation(ref op);
             if (rc != 0) return $"Windows error 0x{rc:X}";
             if (op.fAnyOperationsAborted) return "cancelled";
-            return File.Exists(path) ? "the file is still there" : null;
+            return (folder ? Directory.Exists(path) : File.Exists(path)) ? "it is still there" : null;
         }
 
         /// <summary>Tests only: replaces the real Recycle Bin (so test runs leave nothing in the user's bin).</summary>

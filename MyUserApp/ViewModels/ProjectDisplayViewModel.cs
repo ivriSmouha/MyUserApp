@@ -28,6 +28,9 @@ namespace MyUserApp.ViewModels
 
         // Delegating properties that expose data from the Report model for easy binding.
         public string ProjectName => Report.ProjectName;
+
+        /// <summary>R2-L10: what a screen reader (and the tree's keyboard search) uses for a report.</summary>
+        public override string ToString() => ProjectName ?? "";
         public DateTime CreationDate => Report.CreationDate;
         public DateTime LastModifiedDate => Report.LastModifiedDate;
         public string InspectorName => Report.InspectorName;
