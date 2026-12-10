@@ -62,8 +62,8 @@ Product decisions taken while fixing are listed at the end.
 | M16 | Concurrent use or locked files: last writer wins | Still present | fixed | 8302464 | Single instance per data folder (named Global mutex, any Windows account): a second copy says the app is already open and exits. Saves stay atomic (R3-C1). |
 | R2-M6 | Two reports with the same ReportId | Still present | fixed | ce22530 | Duplicate ReportIds get new IDs at load (user told); `UpdateReport` finds the report by reference first; `AddReport` never adds a second report with the same ID. |
 | M7 | Editor rewrites the project name in another format | Still present | fixed | fb155af | One name format, `InspectionReportModel.BuildProjectName` ("Type * Tail (Side)", Report Entry's), used by the editor too. |
-| R2-M7 | EXIF orientation ignored | Still present | fixed | (this) | Photos are decoded through SKCodec and turned upright by their EXIF orientation everywhere (editor, thumbnails, Hub preview, exports). Circles saved by earlier versions on sideways photos are moved to the same spot automatically when a report loads (once; PictureOrientation=1 marks it). |
-| R2-M8 | Large photos: memory and UI-thread cost | Worse | fixed | (this) | Grey DICOM held as 8-bit (15 MB instead of 61 MB, full detail, never scaled); photos over 6000 px are scaled for the editor only (exports use the full picture); the colour filter is made once per brightness/contrast change. |
+| R2-M7 | EXIF orientation ignored | Still present | fixed | 85f0531 | Photos are decoded through SKCodec and turned upright by their EXIF orientation everywhere (editor, thumbnails, Hub preview, exports). Circles saved by earlier versions on sideways photos are moved to the same spot automatically when a report loads (once; PictureOrientation=1 marks it). |
+| R2-M8 | Large photos: memory and UI-thread cost | Worse | fixed | 85f0531 | Grey DICOM held as 8-bit (15 MB instead of 61 MB, full detail, never scaled); photos over 6000 px are scaled for the editor only (exports use the full picture); the colour filter is made once per brightness/contrast change. |
 | R3-M1 | Crash or full disk during export leaves a partial export | Still present | fixed | 4d2a0c1 | The report export is written into a new temp folder with a manifest, then swapped in; the previous export is kept until the new one is complete; if the folder is in use the files are replaced one by one, each atomically. |
 | R2-M2 | Delete Image during an export crashes the export | Still present | fixed | fb155af, 4d2a0c1 | Save exports from its own snapshot (new objects), so Delete Image during an export can't change it; a second Save while one runs is ignored. Test: `R2M2_DeleteImageDuringSave_DoesNotCrash`. |
 | M8 | Export overwrites same-name files, mislabels formats | Partly fixed | fixed | 4d2a0c1 | Same as R4-L4. |
@@ -89,19 +89,19 @@ Product decisions taken while fixing are listed at the end.
 | R2-L9 | Default Test Date uses the culture's calendar | Still present | fixed | ce22530 | Default Test Date written with the invariant (Gregorian) calendar, ISO yyyy-MM-dd. |
 | R2-L2 | Look-alike user names accepted | Still present | pending | | |
 | R2-L11 | Light theme has no selection colours | Still present | pending | | |
-| L5 | Admin input validation | Still present | fixed | (this) | Options: trimmed, blank refused, duplicates found case-insensitively (ce22530). Admin panel: the Add buttons and Add User stay disabled for blank or whitespace input. |
-| L9 | Role checks case-sensitive | Still present | fixed | (this) | UserService.SameName (case and spaces ignored) used for every role check: editor, Hub roles, report list, login. |
+| L5 | Admin input validation | Still present | fixed | 85f0531 | Options: trimmed, blank refused, duplicates found case-insensitively (ce22530). Admin panel: the Add buttons and Add User stay disabled for blank or whitespace input. |
+| L9 | Role checks case-sensitive | Still present | fixed | 85f0531 | UserService.SameName (case and spaces ignored) used for every role check: editor, Hub roles, report list, login. |
 | R3-L3 | Exported images lose colour profile and capture time | Still present | pending | | |
 | R2-L7 | Misleading export error for long names | Still present | partly | 4d2a0c1 | Folder names are capped at 60 characters and errors say "the file or folder name is too long". Option length is not limited when an option is added. |
 | L8 | "Save complete" box asks a question | Still present | fixed | 4d2a0c1 | The completion box says what was saved and exported where ("2 of 3 picture(s) exported ... Folder: ...") and lists what was not, with reasons. |
 | L3 | Rotation not saved but marks dirty | Still present | fixed | fb155af | Rotation is a view setting: no longer an unsaved change (it is still not saved, as before). |
-| L4 | Native handle churn, undisposed editors | Worse | fixed | a2d829b, (this) | Replaced editors disposed at once (a2d829b); one cached colour filter per editor, disposed with it; SessionOptions disposed (R4-L5). |
-| R2-L1 | Ghost selection after Undo destroys Redo | Still present | fixed | (this) | Undo/Redo drop a selection whose circle is gone; Delete ignores a ghost selection, so Redo survives. |
-| R2-L4 | Report creator opened as Inspector | Still present | fixed | (this) | After Submit the creator opens the report in the role it gives them (inspector, verifier or both); a creator who is not assigned goes to the Hub with a message. |
-| L6 | Dead and unfinished code | Worse | fixed | (this) | Removed: ImageExportService, MockAnnotationService, 10 unused converters, DashboardViewModel, the editor's Excel copy and unused user list, Models/ImageItemModel (GetOrCreateReportImageFolder was already gone); stale Compile Remove entries dropped. |
+| L4 | Native handle churn, undisposed editors | Worse | fixed | a2d829b, 85f0531 | Replaced editors disposed at once (a2d829b); one cached colour filter per editor, disposed with it; SessionOptions disposed (R4-L5). |
+| R2-L1 | Ghost selection after Undo destroys Redo | Still present | fixed | 85f0531 | Undo/Redo drop a selection whose circle is gone; Delete ignores a ghost selection, so Redo survives. |
+| R2-L4 | Report creator opened as Inspector | Still present | fixed | 85f0531 | After Submit the creator opens the report in the role it gives them (inspector, verifier or both); a creator who is not assigned goes to the Hub with a message. |
+| L6 | Dead and unfinished code | Worse | fixed | 85f0531 | Removed: ImageExportService, MockAnnotationService, 10 unused converters, DashboardViewModel, the editor's Excel copy and unused user list, Models/ImageItemModel (GetOrCreateReportImageFolder was already gone); stale Compile Remove entries dropped. |
 | R3-L2 | Trailing colons in Hebrew PDF labels | Not re-tested | pending | | |
 | L7 | Deleting a project leaves its folders | Still present | pending | | |
-| R2-L5 | Hub "Next" past the end | Still present | fixed | (this) | Hub Next/Previous only move inside the list; the index is clamped before use. |
+| R2-L5 | Hub "Next" past the end | Still present | fixed | 85f0531 | Hub Next/Previous only move inside the list; the index is clamped before use. |
 | R2-L6 | Two queued Submit commands create two reports | Still present | fixed | 8302464 | Submit ignores a second click while one runs. |
 | R3-L1 | Failed submit leaves copied images | Still present | fixed | 8302464 | A report that can't be saved is not kept in memory and its copied pictures are removed. |
 | R2-L3 | Every copy fails, report still created | Still present | fixed | 8302464 | If no picture could be copied no empty report is created; partial failures are listed in one message. |
@@ -119,7 +119,7 @@ Product decisions taken while fixing are listed at the end.
 |---|---|---|---|---|
 | D1 | Excel cell map and Excel → PDF flow, twice | fixed | 8302464 | One copy in ExcelReportService; the editor's unbound copy removed. |
 | D2 | Render + circles + JPG, three times | fixed | 4d2a0c1 | `PictureRenderer` (load, colour filter, compose + JPEG) and `ReportExporter` (names, per-picture export, report folder) replace the three copies. |
-| D3 | Six unused converters | fixed | (this) | All unused converters deleted (the six of D3 plus AuthorToBrush and three SelectedTo* converters). |
+| D3 | Six unused converters | fixed | 85f0531 | All unused converters deleted (the six of D3 plus AuthorToBrush and three SelectedTo* converters). |
 | D4 | Two `ImageItemModel` classes | fixed | 8302464 | The unused Models/ImageItemModel.cs removed. |
 | D5 | Add/Remove per option list | fixed | ce22530 | One AddOption/RemoveOption for every option list. |
 | D6 | Same property-setter body | pending | | |
@@ -131,15 +131,15 @@ Product decisions taken while fixing are listed at the end.
 
 | Topic | Status | Commit | Notes |
 |---|---|---|---|
-| Dead code | fixed | (this) | See L6. |
-| Unused packages | fixed | (this) | fo-dicom.Codecs now registered (R4-L3); Cryptography.Xml pinned to a patched version (M17). IconPacks.Material is used (RotateLeft/RotateRight icons in the editor), so it stays. |
-| `async void` / no global handler | fixed | (this) | Global handlers (M15); every async void (Window_Closing, ExportSingleImage, GenerateCombinedReport, UpdateImageDisplay via ThumbnailLoader which never throws) catches and logs. |
-| Swallowed exceptions | fixed | (this) | Thumbnail, placeholder, cursor and export failures go to the app log; save failures are listed to the user (4d2a0c1). |
-| Console / Debug output | fixed | (this) | No Console/Debug output left in the app; everything goes to AppLog. |
-| Disposal | fixed | (this) | See L4, R4-L5, R4-H4. |
+| Dead code | fixed | 85f0531 | See L6. |
+| Unused packages | fixed | 85f0531 | fo-dicom.Codecs now registered (R4-L3); Cryptography.Xml pinned to a patched version (M17). IconPacks.Material is used (RotateLeft/RotateRight icons in the editor), so it stays. |
+| `async void` / no global handler | fixed | 85f0531 | Global handlers (M15); every async void (Window_Closing, ExportSingleImage, GenerateCombinedReport, UpdateImageDisplay via ThumbnailLoader which never throws) catches and logs. |
+| Swallowed exceptions | fixed | 85f0531 | Thumbnail, placeholder, cursor and export failures go to the app log; save failures are listed to the user (4d2a0c1). |
+| Console / Debug output | fixed | 85f0531 | No Console/Debug output left in the app; everything goes to AppLog. |
+| Disposal | fixed | 85f0531 | See L4, R4-L5, R4-H4. |
 | `FodDetector` lock can't be cancelled while waiting | fixed | c970ff7 | The gate is a SemaphoreSlim and waits with the caller's token. |
 | Warm-up failure not shown | fixed | c970ff7 | A failed warm-up shows on the Detect button ("Detect FOD (unavailable)") with the reason in its tooltip (R4-L1). |
-| Magic numbers | fixed | (this) | Editor pointer thresholds named in EditorInteraction; thumbnail width, editor photo cap and disk threshold are named constants; detector values are in fod_deploy.json. |
+| Magic numbers | fixed | 85f0531 | Editor pointer thresholds named in EditorInteraction; thumbnail width, editor photo cap and disk threshold are named constants; detector values are in fod_deploy.json. |
 | Naming and hygiene (CS0105, CS1998, CS0618, size of the editor view model) | pending | | |
 
 ## Product decisions
